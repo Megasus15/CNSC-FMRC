@@ -54,8 +54,8 @@ class GatewayPaymentsTest extends TestCase {
         $body=['product_id'=>$p->id,'product_name'=>'Test','quantity'=>2,'unit_price'=>0.01,'total_amount'=>0.02,'payment_method'=>'GCash','fulfillment_type'=>'pickup','checkout_request_key'=>(string)Str::uuid()];
         $body['shipping_quote_token']=$this->postJson('/api/shipping/quote',['items'=>[['product_id'=>$p->id,'quantity'=>2]],'fulfillment_type'=>'pickup'])->assertOk()->json('data.quote_token');
         $body+=\Tests\Support\CommercePolicyFixture::acceptance();
-        $r=$this->postJson('/api/orders',$body)->assertCreated()->assertJsonPath('data.payment_status','pending')->assertJsonPath('data.review.status','pending');
-        $this->postJson('/api/orders',$body)->assertCreated()->assertJsonPath('data.id',$r->json('data.id'));
+        $r=$this->postJson('/api/orders',$body)->assertCreated()->assertJsonPath('data.payment_status','pending')->assertJsonPath('data.review.status','pending')->assertJsonPath('data.customer_order_number',1);
+        $this->postJson('/api/orders',$body)->assertCreated()->assertJsonPath('data.id',$r->json('data.id'))->assertJsonPath('data.customer_order_number',1);
         $this->assertDatabaseCount('orders',1); $this->assertDatabaseCount('payment_attempts',0); $this->assertSame(10,$p->fresh()->stock);
         \App\Support\OrderReview::decide(Order::findOrFail($r->json('data.id')),'approve',null,User::factory()->create(['role'=>'staff'])->id);
         $this->postJson('/api/customer/orders/'.$r->json('data.id').'/payment-checkout')->assertOk()->assertJsonPath('checkout_url','https://checkout.paymongo.com/test');

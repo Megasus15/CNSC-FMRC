@@ -6,6 +6,8 @@ use App\Models\SiteSetting;
 use App\Support\EmailTemplate;
 use App\Support\EmailContacts;
 use App\Support\PaymentMethodAvailability;
+use App\Support\PaymentReceiptTemplate;
+use App\Services\PaymentReceiptPdf;
 use App\Support\PortalAppearanceSettings;
 use App\Support\SiteSettingsVideo;
 use App\Support\WebsiteContentLimits;
@@ -194,6 +196,9 @@ class SiteSettingController extends Controller
         }
 
         if (array_key_exists(EmailContacts::KEY, $input)) $input[EmailContacts::KEY] = EmailContacts::setting($input[EmailContacts::KEY]);
+        if (array_key_exists(PaymentReceiptTemplate::KEY, $input)) {
+            $input[PaymentReceiptTemplate::KEY] = PaymentReceiptTemplate::setting($input[PaymentReceiptTemplate::KEY]);
+        }
         $uploadToken = $input['about_video_upload_token'] ?? null;
         unset($input['about_video_upload_token']);
         if ($uploadToken) {
@@ -248,7 +253,7 @@ class SiteSettingController extends Controller
      * uses, so what the editor shows in its iframe is what the recipient gets.
      * Optional draft parts let the page preview an edit before it is saved.
      */
-    public function previewEmailTemplate(Request $request): JsonResponse
+    public function previewEmailTemplate(Request $request): JsonResponse|Response
     {
         if ($denied = $this->denyUnlessAdmin($request)) {
             return $denied;
@@ -258,12 +263,36 @@ class SiteSettingController extends Controller
             'slug' => 'required|string|max:80',
             'parts' => 'sometimes|array',
             'contact_footer' => 'sometimes|array',
+            'format' => 'sometimes|in:email,pdf',
+            'example' => 'sometimes|in:catalog,custom',
         ]);
 
         $slug = (string) $validated['slug'];
 
         if (! EmailTemplate::has($slug)) {
             return response()->json(['message' => 'Unknown email template.'], 404);
+        }
+
+        $contactFooter = isset($validated['contact_footer']) ? EmailContacts::validate($validated['contact_footer'], false) : null;
+        if ($slug === PaymentReceiptTemplate::SLUG) {
+            $template = isset($validated['parts']) ? PaymentReceiptTemplate::validate($validated['parts']) : null;
+            $sample = PaymentReceiptTemplate::sample($validated['example'] ?? 'catalog', $template, $contactFooter);
+            if (($validated['format'] ?? 'email') === 'pdf') {
+                return response(app(PaymentReceiptPdf::class)->render($sample), 200, [
+                    'Content-Type' => 'application/pdf',
+                    'Cache-Control' => 'private, no-store',
+                ]);
+            }
+
+            return response()->json(['data' => [
+                'slug' => $slug,
+                'html' => PaymentReceiptTemplate::email($sample, PaymentReceiptTemplate::logo($sample), preview: true),
+                'subject' => PaymentReceiptTemplate::subject($sample),
+            ]]);
+        }
+
+        if (($validated['format'] ?? 'email') === 'pdf') {
+            return response()->json(['message' => 'PDF preview is available for the electronic receipt.'], 422);
         }
 
         $draft = [];
@@ -275,8 +304,6 @@ class SiteSettingController extends Controller
                 $draft[$part] = mb_substr($value, 0, 20000);
             }
         }
-
-        $contactFooter = isset($validated['contact_footer']) ? EmailContacts::validate($validated['contact_footer'], false) : null;
 
         return response()->json([
             'data' => [

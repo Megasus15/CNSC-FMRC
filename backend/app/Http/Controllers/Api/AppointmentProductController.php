@@ -17,6 +17,7 @@ use App\Services\AppointmentConsultations;
 use App\Services\AppointmentProducts as Products;
 use App\Services\AppointmentScheduling;
 use App\Services\CommercePolicy;
+use App\Services\CustomerOrderNumbers;
 use App\Services\GatewayPayments;
 use App\Support\EmailTemplate;
 use App\Support\OrderNotifier;
@@ -88,7 +89,8 @@ class AppointmentProductController extends Controller
         $service = Products::eligible($brief['service_id']);
         $r->validate(['booking' => ['nullable'], 'draft_id' => 'nullable|integer', 'expected_revision' => 'required_with:draft_id|integer|min:0']);
         $booking = $this->data($r, 'booking');
-        \Illuminate\Support\Facades\Validator::make($booking, ['aptDesc' => 'nullable|string|max:2000', 'aptRole' => 'nullable|string|max:120', 'aptUniversityDepartment' => 'nullable|string|max:20'])->validate();
+        \Illuminate\Support\Facades\Validator::make($booking, ['aptDesc' => 'nullable|string|max:2000', 'aptRole' => 'nullable|string|max:120', 'aptUniversityDepartment' => 'nullable|string|max:20', 'custom_measurements' => 'nullable|array'])->validate();
+        Products::validateCustomerFields($input, $booking['custom_measurements'] ?? []);
         $booking['aptUniversityDepartment'] = AppointmentIntake::department($booking['aptRole'] ?? null, $booking['aptUniversityDepartment'] ?? null, true);
         $notes = Products::customerNotes($input, $booking['aptDesc'] ?? null);
         \Illuminate\Support\Facades\Validator::make(['additional_notes' => $notes], ['additional_notes' => 'nullable|string|max:2000'])->validate();
@@ -154,7 +156,9 @@ class AppointmentProductController extends Controller
         Products::requireIntake();
         abort_unless($appointment->user_id === $user->id, 404);
         abort_if(in_array($appointment->status, ['Cancelled', 'Archived'], true), 422, 'Restore or reschedule this appointment before adding custom work.');
-        $brief = Products::customerBrief($this->data($r, 'requirements'), false, [], $appointment->additional_notes);
+        $input = $this->data($r, 'requirements');
+        Products::validateCustomerFields($input);
+        $brief = Products::customerBrief($input, false, [], $appointment->additional_notes);
         $service = Products::eligible($brief['service_id']);
         $key = $this->key($r);
         $job = DB::transaction(function () use ($appointment, $brief, $service, $user, $key) {
@@ -181,7 +185,11 @@ class AppointmentProductController extends Controller
     public function updateBrief(Request $r, AppointmentProductJob $job)
     {
         $this->authorizeJob($r, $job);
-        $brief = Products::customerBrief($this->data($r, 'requirements'), false, $job->requirements ?? [], $job->booking['aptDesc'] ?? null, $job->appointment?->additional_notes);
+        $input = $this->data($r, 'requirements');
+        if ($r->user()->role === 'customer') {
+            Products::validateCustomerFields($input);
+        }
+        $brief = Products::customerBrief($input, false, $job->requirements ?? [], $job->booking['aptDesc'] ?? null, $job->appointment?->additional_notes);
         Products::version($job, $r->input('expected_revision'));
         if ((int) $brief['service_id'] !== (int) $job->service_id) {
             Products::eligible($brief['service_id']);
@@ -481,7 +489,7 @@ class AppointmentProductController extends Controller
                 'payment_method' => $online ? 'GCash' : 'Cash at FMRC', 'payment_reference' => 'Awaiting payment', 'payment_due_at' => $q->expires_at,
                 'lifecycle_status' => 'incoming', 'customer_stage' => 'to_pay', 'fulfillment_type' => $g['fulfillment_type'],
                 'courier_name' => $pickup ? null : 'J&T Express', 'shipment_tracking_mode' => $pickup ? null : 'jnt_dropoff', 'pickup_code' => $pickup ? strtoupper(Str::random(8)) : null,
-                'accepted_policy_version' => $policy['version'], 'accepted_policy_text' => $policy, 'policy_accepted_at' => now(), 'is_archived' => false] + $g['delivery']);
+                'accepted_policy_version' => $policy['version'], 'accepted_policy_text' => $policy, 'policy_accepted_at' => now(), 'is_archived' => false] + $g['delivery'] + CustomerOrderNumbers::attributes($user->id));
             $o->order_no = 'ORD-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT);
             $o->save();
             OrderItem::create(['order_id' => $o->id, 'product_id' => null, 'product_name' => $g['specifications']['name'], 'quantity' => $o->quantity, 'unit_price' => $g['unit_price'], 'line_total' => $g['product_subtotal']]);

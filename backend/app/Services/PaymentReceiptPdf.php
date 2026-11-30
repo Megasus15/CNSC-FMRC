@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\OrderPaymentReceipt;
+use App\Support\PaymentReceiptTemplate;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Support\Facades\Storage;
@@ -19,11 +20,6 @@ final class PaymentReceiptPdf
             throw new RuntimeException('The private receipt render directory could not be created.');
         }
         $cache = $disk->path($directory);
-        $logo = file_get_contents(public_path('images/FMRC Logo.png'));
-        if ($logo === false) {
-            throw new RuntimeException('The local FMRC logo could not be loaded.');
-        }
-
         $options = new Options([
             'chroot' => [$fontPath, $cache],
             'tempDir' => $cache,
@@ -38,14 +34,10 @@ final class PaymentReceiptPdf
         $pdf = new Dompdf($options);
         $pdf->setBasePath($fontPath.DIRECTORY_SEPARATOR);
         $pdf->setPaper('A4');
-        $pdf->loadHtml(view('receipts.payment', [
-            'number' => $receipt->number(),
-            'details' => $receipt->snapshot,
-            'money' => OrderPaymentReceipts::pesos(...),
-            'logo' => 'data:image/png;base64,'.base64_encode($logo),
-        ])->render(), 'UTF-8');
+        $data = PaymentReceiptTemplate::document($receipt);
+        $pdf->loadHtml(view('receipts.payment', $data + ['logo' => PaymentReceiptTemplate::logo($receipt)])->render(), 'UTF-8');
         $pdf->render();
-        $pdf->addInfo('Title', 'UCN-FMRC Payment Receipt '.$receipt->number());
+        $pdf->addInfo('Title', $data['parts']['body_heading'].' '.$receipt->number());
         $canvas = $pdf->getCanvas();
         $canvas->page_text(
             48, $canvas->get_height() - 30,

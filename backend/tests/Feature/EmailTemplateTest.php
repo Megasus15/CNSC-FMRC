@@ -6,6 +6,7 @@ use App\Models\SiteSetting;
 use App\Models\User;
 use App\Support\Branding;
 use App\Support\EmailTemplate;
+use App\Support\PaymentReceiptTemplate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -390,5 +391,65 @@ class EmailTemplateTest extends TestCase
             $key => json_encode(['body_heading' => 'Rewritten by admin']),
         ])->assertOk();
         $this->assertStringContainsString('Rewritten by admin', EmailTemplate::render('order_received'));
+    }
+
+    public function test_admin_receipt_drafts_preview_save_and_restore_without_issuing_a_receipt(): void
+    {
+        $previewUrl = '/api/admin/email-templates/preview';
+        $key = PaymentReceiptTemplate::KEY;
+        $design = [
+            'body_heading' => 'FMRC <Payment Record>',
+            'header_color' => '#37455d',
+            'receipt_design' => [
+                'subject' => 'FMRC receipt for {order_number}',
+                'labels' => ['totals' => 'Verified payment', 'items' => 'Purchased products'],
+                'section_order' => ['totals', 'items', 'details'],
+                'surface_color' => '#edf1f5',
+                'button_label' => 'View order record',
+            ],
+        ];
+        $request = ['slug' => PaymentReceiptTemplate::SLUG, 'example' => 'custom', 'parts' => $design];
+
+        Sanctum::actingAs($this->actor('staff'));
+        $this->postJson($previewUrl, $request + ['format' => 'pdf'])->assertForbidden();
+        $this->putJson('/api/admin/site-settings', [$key => json_encode($design)])->assertForbidden();
+
+        Sanctum::actingAs($this->actor('admin'));
+        $response = $this->postJson($previewUrl, $request)->assertOk()->assertJsonPath('data.subject', '[Test] FMRC receipt for ORD-TEST-000123');
+        $html = $response->json('data.html');
+        $this->assertStringContainsString('FMRC &lt;Payment Record&gt;', $html);
+        $this->assertStringContainsString('₱2,525.00', $html);
+        $this->assertStringContainsString('Custom engraved acrylic desk sign', $html);
+        $this->assertStringContainsString('AP-TEST-0001 / Version 2', $html);
+        $this->assertStringContainsString('View order record', $html);
+        $this->assertLessThan(strpos($html, 'Purchased products'), strpos($html, 'Verified payment'));
+        $pdf = $this->postJson($previewUrl, $request + ['format' => 'pdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $this->assertNull(SiteSetting::get($key));
+        $this->assertDatabaseCount('order_payment_receipts', 0);
+
+        $this->putJson('/api/admin/site-settings', [$key => json_encode($design)])->assertOk();
+        $receipt = collect($this->getJson('/api/admin/email-templates')->assertOk()->json('data.templates'))->firstWhere('slug', PaymentReceiptTemplate::SLUG);
+        $this->assertSame('Electronic Receipt', $receipt['label']);
+        $this->assertSame('View order record', $receipt['saved']['receipt_design']['button_label']);
+        $this->getJson('/api/site-settings')->assertJsonMissingPath('data.'.$key);
+        $this->putJson('/api/admin/site-settings', [$key => ''])->assertOk();
+        $this->postJson($previewUrl, ['slug' => PaymentReceiptTemplate::SLUG])->assertOk()
+            ->assertJsonPath('data.subject', '[Test] Electronic Receipt — ORD-TEST-000123');
+    }
+
+    public function test_receipt_settings_reject_unreadable_colors_invalid_logos_and_payment_values(): void
+    {
+        Sanctum::actingAs($this->actor('admin'));
+        foreach ([
+            ['header_color' => '#ffffff'],
+            ['receipt_design' => ['subject' => "Receipt\nUnsafe header"]],
+            ['receipt_design' => ['section_order' => ['details', 'details', 'totals']]],
+            ['receipt_design' => ['logo' => 'data:image/png;base64,AAAA']],
+            ['receipt_design' => ['amount_centavos' => 1]],
+        ] as $invalid) {
+            $this->putJson('/api/admin/site-settings', [PaymentReceiptTemplate::KEY => json_encode($invalid)])->assertUnprocessable();
+        }
+        $this->assertNull(SiteSetting::get(PaymentReceiptTemplate::KEY));
     }
 }

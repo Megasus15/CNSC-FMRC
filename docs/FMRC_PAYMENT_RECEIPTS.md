@@ -1,6 +1,18 @@
 # FMRC payment receipts
 
-Customers can find eligible receipts in **My Orders → Order Details → Payment → Download Receipt**. The **Orders → Payment confirmed** email template sends the same saved PDF. The receipt identifies the payment and directs customers to the FMRC team for payment inquiries and document requests.
+Customers can find eligible receipts in **My Orders → Order Details → Payment → Download Receipt**. The itemized **Electronic Receipt** email attaches the same saved PDF. The receipt identifies the payment and directs customers to the FMRC team for payment inquiries and document requests.
+
+## Electronic receipt and order numbering update
+
+For a site already issuing receipts, deploy the update through the existing Git deployment. Run the order-numbering migration and refresh compiled views from the backend directory.
+
+```sh
+cd ~/domains/ucn-fabmanlab.com/public_html/backend &&
+php artisan migrate --path=database/migrations/2027_01_21_000000_add_customer_order_numbers.php --force &&
+php artisan view:clear
+```
+
+The migration numbers each customer's retained orders. In My Orders, check that the list and order details show the same number and that Order Details includes the `ORD-…` reference.
 
 ## Hostinger release
 
@@ -28,7 +40,9 @@ Send one sample through the host's configured mail transport, substituting the d
 php artisan payment-receipts:process --test-to=designated-test@example.com
 ```
 
-Open the `[Test] Payment confirmed` message in Gmail and download its attachment. Verify the PDF, sender, and FMRC contact footer. Once the schedule and Gmail checks pass, set `FMRC_PAYMENT_RECEIPTS_ENABLED=true` in the private backend `.env` and run `php artisan config:clear`. Use fixture payments or a test environment for a defense demonstration.
+Open the `[Test] Electronic Receipt` message in Gmail and download its attachment. Verify that the itemized email and PDF show the same totals, sender, and FMRC contact footer. Once the schedule and Gmail checks pass, set `FMRC_PAYMENT_RECEIPTS_ENABLED=true` in the private backend `.env` and run `php artisan config:clear`. Use fixture payments or a test environment for a defense demonstration.
+
+Admins can edit the shared design under **Email Templates → Orders → Electronic Receipt**. The email and PDF previews use fictional catalog and custom orders. Saved changes apply when a new payment is confirmed.
 
 ## Delivery and corrections
 

@@ -223,6 +223,42 @@
         background: #f4f4f6;
         display: block;
       }
+      .et-preview-frame[hidden], .et-receipt-design[hidden], .et-preview-toolbar[hidden], .et-preview-subject[hidden], .et-preview-toolbar [hidden] { display: none; }
+      .et-receipt-design {
+        margin-top: 22px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border-color, #dedfe4);
+      }
+      .et-receipt-design h4 { color: var(--primary-color, #800000); margin: 0 0 8px; }
+      .et-receipt-logo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      .et-receipt-logo img {
+        width: 54px;
+        height: 54px;
+        object-fit: contain;
+        background: #fff;
+        padding: 5px;
+        border: 1px solid var(--border-color, #dedfe4);
+        border-radius: 10px;
+      }
+      .et-receipt-logo input { min-width: 0; flex: 1 1 210px; }
+      .et-receipt-logo input::file-selector-button {
+        padding: 8px 11px;
+        margin-right: 10px;
+        border: 1px solid var(--primary-color, #800000);
+        border-radius: 7px;
+        background: transparent;
+        color: var(--primary-color, #800000);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .et-receipt-logo input::file-selector-button:hover { background: rgba(128, 0, 0, .09); }
+      .et-receipt-details { margin-top: 14px; padding: 12px; border: 1px solid var(--border-color, #dedfe4); border-radius: 8px; }
+      .et-receipt-details summary { cursor: pointer; font-weight: 600; }
+      .et-receipt-details[open] summary { margin-bottom: 12px; }
+      .et-preview-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+      .et-preview-formats { display: flex; flex-wrap: wrap; gap: 8px; }
+      .et-preview-subject { padding: 8px 10px; margin: 0 0 10px; overflow-wrap: anywhere; }
       .et-status {
         font-size: 0.78rem;
         color: #6b7280;
@@ -470,7 +506,7 @@
                   Choose a template to edit its header, message and color.
                 </p>
                 <div id="emailTemplateForm" style="display: none">
-                  <p class="et-locked">
+                  <p class="et-locked" id="emailTemplateEditableNote">
                     <strong>What you can edit:</strong> the header, the message
                     and closing note. Order details, codes, buttons and the
                     copyright line are added automatically and follow your
@@ -511,7 +547,7 @@
                       />
                     </div>
                     <div class="field-stack full">
-                      <label for="emailTplHeaderColor">Header color</label>
+                      <label for="emailTplHeaderColor" id="emailTplHeaderColorLabel">Header color</label>
                       <div class="et-color-row">
                         <input
                           type="color"
@@ -603,7 +639,7 @@
                       </div>
                     </div>
                     <div class="field-stack full">
-                      <label for="emailTplBodyHeading">Message heading</label>
+                      <label for="emailTplBodyHeading" id="emailTplBodyHeadingLabel">Message heading</label>
                       <input
                         type="text"
                         class="wm-input"
@@ -639,6 +675,40 @@
                       ></textarea>
                     </div>
                   </div>
+                  <section class="et-receipt-design" id="receiptDesignFields" aria-labelledby="receiptDesignTitle" hidden>
+                    <h4 id="receiptDesignTitle"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Receipt design</h4>
+                    <div class="wm-form-grid">
+                      <div class="field-stack full">
+                        <label for="receiptSubject">Email subject</label>
+                        <input class="wm-input" type="text" id="receiptSubject" maxlength="160" required />
+                      </div>
+                      <div class="field-stack">
+                        <label for="receiptButtonLabel">My Orders button label</label>
+                        <input class="wm-input" type="text" id="receiptButtonLabel" maxlength="50" required />
+                      </div>
+                      <div class="field-stack">
+                        <label for="receiptSurfaceColor">Receipt background</label>
+                        <input class="wm-input" type="color" id="receiptSurfaceColor" value="#f8f3ee" />
+                      </div>
+                      <div class="field-stack full">
+                        <label for="receiptLogoFile">Receipt logo</label>
+                        <div class="et-receipt-logo">
+                          <img src="../images/FMRC Logo.png" alt="Receipt logo preview" id="receiptLogoPreview" />
+                          <input class="wm-input" type="file" id="receiptLogoFile" accept="image/png,image/jpeg" aria-describedby="receiptLogoStatus" />
+                          <button type="button" class="btn-admin btn-secondary" id="restoreReceiptLogo">Use FMRC logo</button>
+                        </div>
+                        <span class="et-hint" id="receiptLogoStatus" role="status">Choose a PNG or JPEG.</span>
+                      </div>
+                    </div>
+                    <details class="et-receipt-details">
+                      <summary>Receipt section order</summary>
+                      <div class="wm-form-grid" id="receiptSectionOrder"></div>
+                    </details>
+                    <details class="et-receipt-details">
+                      <summary>Section titles and field labels</summary>
+                      <div class="wm-form-grid" id="receiptLabelFields"></div>
+                    </details>
+                  </section>
                 </div>
               </div>
 
@@ -648,12 +718,28 @@
                   <h3>Live preview</h3>
                   <span class="et-count" id="emailTemplatePreviewState" role="status" aria-live="polite"></span>
                 </div>
+                <div class="et-preview-toolbar" id="receiptPreviewToolbar" hidden>
+                  <div class="field-stack">
+                    <label for="receiptPreviewExample">Sample order</label>
+                    <select class="wm-input" id="receiptPreviewExample">
+                      <option value="catalog">Catalog product</option>
+                      <option value="custom">Custom product</option>
+                    </select>
+                  </div>
+                  <div class="et-preview-formats" role="group" aria-label="Preview format">
+                    <button class="btn-admin" type="button" data-receipt-format="email" aria-pressed="true">Email</button>
+                    <button class="btn-admin btn-secondary" type="button" data-receipt-format="pdf" aria-pressed="false">A4 PDF</button>
+                  </div>
+                  <a class="btn-admin btn-secondary" id="openReceiptPreviewPdf" target="_blank" rel="noopener" hidden><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Open PDF</a>
+                </div>
+                <p class="et-preview-subject et-hint" id="receiptPreviewSubject" hidden></p>
                 <iframe
                   id="emailTemplatePreview"
                   class="et-preview-frame"
                   title="Email preview"
                   sandbox=""
                 ></iframe>
+                <iframe id="receiptPdfPreview" class="et-preview-frame" title="Electronic receipt PDF preview" hidden></iframe>
                 <p class="et-hint" style="margin-top: 10px">
                   Sample names, numbers and codes are shown so you can see the
                   finished layout. Real values are filled in on send.
@@ -670,7 +756,7 @@
                     id="emailTemplateResetBtn"
                     disabled
                   >
-                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore Default
+                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restore Defaults
                   </button>
                   <button class="btn-admin" id="emailTemplateSaveBtn" disabled>
                     <i class="fa-solid fa-floppy-disk"></i> Save All Changes
@@ -689,7 +775,7 @@
     <script src="website-loading.js?v=2026.1115.4"></script>
     <script src="admin-common.js?v=2026.1115.1"></script>
     <script src="portal-detail-dialog.js?v=2026.1115.4"></script>
-    <script src="website-emails.js?v=2026.1116.2"></script>
+    <script src="website-emails.js?v=2026.1130.1"></script>
     <script src="website-emails-ui.js?v=2026.1115.7"></script>
     <script src="admin-table-resize.js?v=2026.1113.9" defer></script>
   </body>

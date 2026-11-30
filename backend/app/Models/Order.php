@@ -20,6 +20,7 @@ class Order extends Model
         'review_status', 'reviewed_by_user_id', 'reviewed_at', 'review_reason', 'stock_reserved_at', 'stock_released_at',
         'order_no',
         'customer_id',
+        'customer_order_number',
         'customer_name',
         'customer_contact',
         'quantity',

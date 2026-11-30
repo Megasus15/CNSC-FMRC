@@ -66,6 +66,9 @@ test('Admin and Staff reports anchor certification once on the final preview and
       layout.pages.forEach((page,i)=>{assert.equal(page.label,`Report page ${i+1} of ${layout.pages.length}`);assert.equal(page.footer,`Page ${i+1} of ${layout.pages.length}`);assert(page.fits,'Content fits on sheet '+(i+1));});
       for(const table of [fixtureReport.table,...(fixtureReport.additional_tables||[])]){
         if(!table.rows.length)continue;
+        const headings=await run(`Array.from(document.querySelectorAll('.official-report-detail-page .official-detail-heading p')).map(node=>node.textContent.trim())`);
+        assert(headings.length>0);
+        for(const heading of headings){assert.match(heading,/^Records \d+-\d+ of \d+/);assert(!heading.includes(fixtureReport.report.id));}
         const records=await run(`Array.from(document.querySelectorAll('.official-report-detail-page')).filter(page=>page.querySelector('.official-detail-heading h1').textContent===${JSON.stringify(table.title)}).flatMap(page=>Array.from(page.querySelectorAll('tbody tr')).map(row=>({number:Number(row.dataset.reportRecord||row.dataset.reportContinuationFor),customer:row.children[2].textContent.trim()})))`);
         assert.deepEqual([...new Set(records.map(row=>row.number))],table.rows.map((_,i)=>i+1),'Every record survives pagination: '+table.title);
         if(table.columns[1]?.key==='customer')table.rows.forEach((row,i)=>assert.equal(records.filter(item=>item.number===i+1).map(item=>item.customer).join('').replace(/\s/g,''),row.customer.replace(/\s/g,''),'Long cells survive continuation pages'));

@@ -89,6 +89,28 @@ class OptionalAppointmentProductsTest extends TestCase
             ->assertJsonPath('data.booking.custom_measurements.width', '');
     }
 
+    public function test_customer_measurements_and_budget_are_validated_in_booking_and_drafts(): void
+    {
+        $brief = array_replace($this->brief(), ['size_format' => 'rectangular', 'dimensions' => '12 × 2.5 cm', 'budget' => '500.50']);
+        foreach (['1234567890123 × 2.5 cm', '0 × 2.5 cm', '1e3 × 2.5 cm', '12 × mm'] as $invalid) {
+            $this->postJson('/api/appointments', $this->booking(['product_data' => array_replace($brief, ['dimensions' => $invalid])]))
+                ->assertUnprocessable()->assertJsonValidationErrors('dimensions');
+        }
+        foreach (['500.009', '-1', '10000000.01'] as $invalid) {
+            $this->postJson('/api/appointments', $this->booking(['product_data' => array_replace($brief, ['budget' => $invalid])]))
+                ->assertUnprocessable()->assertJsonValidationErrors('budget');
+        }
+        $this->postJson('/api/customer/appointment-products/drafts', [
+            'request_key' => (string) Str::uuid(),
+            'requirements' => array_replace($brief, ['dimensions' => '']),
+            'booking' => ['custom_measurements' => ['mode' => 'rectangular', 'length' => '1234567890123']],
+        ])->assertUnprocessable()->assertJsonValidationErrors('dimensions');
+        $booked = $this->postJson('/api/appointments', $this->booking(['product_data' => $brief]))->assertCreated();
+        $requirements = AppointmentProductJob::findOrFail($booked->json('data.custom_product.id'))->requirements;
+        $this->assertSame('12 × 2.5 cm', $requirements['dimensions']);
+        $this->assertEquals(500.50, $requirements['budget']);
+    }
+
     private function brief(): array
     {
         return ['service_id' => $this->service->id, 'name' => 'Desk sign', 'description' => 'One agreed desk sign design', 'quantity' => 5, 'dimensions' => '20 x 8 cm', 'material' => 'PLA', 'colors' => 'Maroon', 'finish' => 'Matte'];
@@ -785,6 +807,7 @@ class OptionalAppointmentProductsTest extends TestCase
         $response = $this->getJson('/api/customer/orders')->assertOk()->assertJsonPath('counts.all', 2)
             ->assertJsonPath('counts.completed', 2)->assertJsonPath('counts.to_rate', 1);
         $rows = collect($response->json('data'))->keyBy('id');
+        $this->assertSame(1, $rows[$custom->id]['customer_order_number']);
         $this->assertSame('custom', $rows[$custom->id]['order_type']);
         $this->assertSame('Completed', $rows[$custom->id]['custom_product']['stage']);
         $this->assertSame($job->id, $rows[$custom->id]['custom_product']['job_id']);

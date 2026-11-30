@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 /** The optional product job never changes the lifecycle of its meeting. */
 final class AppointmentProducts
@@ -88,6 +89,58 @@ final class AppointmentProducts
             'instructions' => ['nullable', 'string', 'max:2000'], 'needs_advice' => ['sometimes', 'boolean'], 'budget' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
             'preferred_date' => ['nullable', 'date_format:Y-m-d'],
         ])->validate();
+    }
+
+    public static function validateCustomerFields(array $data, ?array $draftMeasurements = null): void
+    {
+        Validator::make($data, [
+            'budget' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:10000000'],
+            'dimensions' => ['nullable', 'string', 'max:400'],
+            'size_format' => ['nullable', 'in:rectangular,round,custom,advice'],
+        ])->validate();
+
+        $error = 'Enter measurements greater than zero using up to 12 characters per value, and choose mm, cm, or in.';
+        $mode = $data['size_format'] ?? null;
+        $dimensions = trim($data['dimensions'] ?? '');
+        $number = '(\d+(?:\.\d+)?|\.\d+)';
+        $patterns = [
+            'rectangular' => "/^{$number}\s*[×x]\s*{$number}(?:\s*[×x]\s*{$number})?\s*(?:mm|cm|in)$/iuD",
+            'round' => "/^Diameter\s+{$number}(?:\s*[×x]\s*Height\s+{$number})?\s*(?:mm|cm|in)$/iuD",
+        ];
+        $valid = static fn ($value): bool => (is_string($value) || is_numeric($value))
+            && strlen((string) $value) <= 12 && preg_match('/^(?:\d+(?:\.\d+)?|\.\d+)$/D', (string) $value)
+            && (float) $value > 0;
+
+        foreach ($patterns as $shape => $pattern) {
+            if ($mode !== null && $mode !== $shape) {
+                continue;
+            }
+            if (preg_match($pattern, $dimensions, $matches)) {
+                foreach (array_slice($matches, 1) as $measurement) {
+                    if (! $valid($measurement)) {
+                        throw ValidationException::withMessages(['dimensions' => $error]);
+                    }
+                }
+            } elseif ($mode === $shape && ($draftMeasurements === null || $dimensions !== '')) {
+                throw ValidationException::withMessages(['dimensions' => $error]);
+            }
+        }
+
+        $axes = match ($draftMeasurements['mode'] ?? $mode) {
+            'rectangular' => ['length', 'width', 'height'],
+            'round' => ['diameter', 'height'],
+            default => [],
+        };
+        foreach ($axes as $axis) {
+            $measurement = $draftMeasurements[$axis] ?? '';
+            if ($measurement !== '' && ! $valid($measurement)) {
+                throw ValidationException::withMessages(['dimensions' => $error]);
+            }
+        }
+        $unit = $draftMeasurements['unit'] ?? '';
+        if ($axes && $unit !== '' && ! in_array($unit, ['mm', 'cm', 'in'], true)) {
+            throw ValidationException::withMessages(['dimensions' => $error]);
+        }
     }
 
     /** Keep distinct legacy booking/instruction blocks without repeating a merged block. */

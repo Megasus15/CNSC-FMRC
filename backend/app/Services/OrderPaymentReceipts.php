@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderPaymentReceipt;
 use App\Models\Payment;
 use App\Support\EmailContacts;
+use App\Support\PaymentReceiptTemplate;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -132,6 +133,8 @@ final class OrderPaymentReceipts
             'amount_centavos' => $receivedCentavos,
             'website' => $contacts['website_url'],
             'phone' => $contacts['phone'],
+            'contacts' => $contacts,
+            'template' => PaymentReceiptTemplate::current(),
             'test_payment' => $testPayment,
         ];
     }

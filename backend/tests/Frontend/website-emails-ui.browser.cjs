@@ -3,6 +3,92 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {browserFixture, chrome} = require('./helpers/website-browser.cjs');
 
+test('receipt design drafts can be previewed in email and PDF, saved and restored', {skip: !chrome, timeout: 60000}, async t => {
+  const row = {
+    slug: 'payment_confirmed', label: 'Electronic Receipt', group: 'Orders', tokens: ['order_number'], saved: {},
+    defaults: {
+      header_title: 'UCN-FMRC', header_subtitle: 'FMRC', header_color: '#6b202b',
+      body_heading: 'Electronic Receipt', body_text: 'Payment confirmed.', footer_note: '',
+      receipt_design: {
+        subject: 'Electronic Receipt — {order_number}', surface_color: '#f8f3ee', button_label: 'Open My Orders', logo: '',
+        section_order: ['details', 'items', 'totals'], labels: {details: 'Payment details', items: 'Order items', totals: 'Payment totals'},
+      },
+    },
+  };
+  const previews = [];
+  const read = async req => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    return JSON.parse(Buffer.concat(chunks));
+  };
+  const h = await browserFixture(t, async ({req, res, route, json}) => {
+    if (route === '/api/admin/email-templates') {
+      json({data: {templates: [row]}});
+      return true;
+    }
+    if (route === '/api/admin/email-templates/preview') {
+      const draft = await read(req);
+      previews.push(draft);
+      if (draft.format === 'pdf') {
+        res.writeHead(200, {'Content-Type': 'application/pdf'});
+        res.end('%PDF-1.7\nReceipt preview fixture\n%%EOF');
+      } else {
+        json({data: {subject: draft.parts.receipt_design.subject, html: '<p>Itemized payment record</p>'}});
+      }
+      return true;
+    }
+    if (route === '/api/admin/site-settings' && req.method === 'PUT') {
+      const data = await read(req);
+      const value = data.email_tpl_payment_confirmed;
+      row.saved = value ? JSON.parse(value) : {};
+      json({message: 'Saved'});
+      return true;
+    }
+    return false;
+  });
+  await h.send('Network.setBlockedURLs', {urls: ['https://*']});
+  await h.go('/admin-page/website-emails.html');
+  await h.until(`document.getElementById('receiptPreviewSubject').textContent.includes('Electronic Receipt')`);
+  await h.run(`(() => {
+    const subject = document.getElementById('receiptSubject');
+    subject.value = 'FMRC receipt {order_number}';
+    subject.dispatchEvent(new Event('input', {bubbles:true}));
+    const position = document.getElementById('receiptPosition0');
+    position.value = 'totals';
+    position.dispatchEvent(new Event('change', {bubbles:true}));
+    const example = document.getElementById('receiptPreviewExample');
+    example.value = 'custom';
+    example.dispatchEvent(new Event('change', {bubbles:true}));
+    document.querySelector('[data-receipt-format="pdf"]').click();
+  })()`);
+  await h.until(`!document.getElementById('openReceiptPreviewPdf').hidden && document.getElementById('openReceiptPreviewPdf').href.startsWith('blob:')`);
+  assert.equal(previews.at(-1).format, 'pdf');
+  assert.equal(previews.at(-1).example, 'custom');
+  assert.deepEqual(previews.at(-1).parts.receipt_design.section_order, ['totals', 'items', 'details']);
+  await h.run(`document.querySelector('[data-receipt-format="email"]').click()`);
+  await h.until(`document.getElementById('receiptPreviewSubject').textContent === 'FMRC receipt {order_number}'`);
+  const confirm = async id => {
+    await h.run(`document.getElementById(${JSON.stringify(id)}).click()`);
+    await h.until(`document.querySelector('#adminSystemPopup.show #adminSystemPopupOk')`);
+    await h.run(`document.getElementById('adminSystemPopupOk').click()`);
+  };
+  await confirm('emailTemplateSaveBtn');
+  await h.until(`state.drafts.size === 0 && !state.saving`);
+  assert.equal(row.saved.receipt_design.subject, 'FMRC receipt {order_number}');
+  await h.go('/admin-page/website-emails.html');
+  await h.until(`document.getElementById('receiptSubject').value === 'FMRC receipt {order_number}'`);
+  for (const width of [320, 390, 1440]) {
+    await h.send('Emulation.setDeviceMetricsOverride', {width, height: 920, deviceScaleFactor: 1, mobile: width < 600});
+    assert(await h.run(`document.documentElement.scrollWidth <= innerWidth + 1`), `Receipt editor fits at ${width}px`);
+  }
+  await confirm('emailTemplateResetBtn');
+  await h.until(`state.resets.has('payment_confirmed') && document.getElementById('receiptSubject').value.startsWith('Electronic Receipt')`);
+  await confirm('emailTemplateSaveBtn');
+  await h.until(`state.resets.size === 0 && !state.saving`);
+  assert.deepEqual(row.saved, {});
+  assert.deepEqual(await h.run('fixtureErrors'), []);
+});
+
 test('Admin Email Templates adopts shared cards and popups while retaining drafts, previews, save and restore', {skip:!chrome, timeout:150000}, async t => {
   const defaults = {header_title:'FMRC notification', header_subtitle:'Operations', header_color:'#800000', body_heading:'Request received', body_text:'Hello {customer_name}.\n\nYour request has been recorded.', footer_note:'Thank you.'};
   const rows = Array.from({length:16}, (_,i) => ({slug:'fixture_'+i, label:i===0?'Order received':i===1?'Delivery update':i===2?'Account verified':'Sample notification '+(i+1), group:i<2?'Orders':'Accounts', defaults:{...defaults}, saved:i===0?{body_text:'Saved original message for {customer_name}.'}:{}, tokens:['customer_name','order_no']}));

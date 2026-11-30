@@ -2090,7 +2090,7 @@
         <main class="official-report-body official-report-detail-content${table.columns.length > 6 ? " is-wide-table" : ""}">
           <div class="official-detail-heading">
             <div><span>DETAILED RECORDS</span><h1>${escapeHtml(table.title)}</h1></div>
-            <p>${escapeHtml(data.report.id)}<br />Records ${firstRecordNumber}-${lastRecordNumber} of ${table.rows.length}${fragments.some((fragment) => fragment.continuation) ? " &middot; * continued" : ""}</p>
+            <p>Records ${firstRecordNumber}-${lastRecordNumber} of ${table.rows.length}${fragments.some((fragment) => fragment.continuation) ? " &middot; * continued" : ""}</p>
           </div>
           <table class="official-detail-table">
             <caption>${escapeHtml(table.title)} - ${escapeHtml(coverage)}</caption>

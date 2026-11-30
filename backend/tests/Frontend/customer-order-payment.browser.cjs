@@ -13,7 +13,7 @@ test('order details share hosted checkout and verified refresh on normal and Cus
   const profile = {id:33,role:'customer',name:'Customer Fixture',email:'customer@example.test'};
   const order = id => {
     const paid=confirmed.has(id),custom=id===102;
-    return {id,order_no:`ORD-000${id}`,order_no_display:`#ORD-000${id}`,product_name:custom?'Cup':'Catalog cup',quantity:3,
+    return {id,customer_order_number:custom?1:2,order_no:`ORD-000${id}`,order_no_display:`#ORD-000${id}`,product_name:custom?'Cup':'Catalog cup',quantity:3,
       total_amount:160,total_label:'₱160.00',subtotal_amount:150,shipping_fee:10,shipping_fee_label:'₱10.00',
       lifecycle_status:'incoming',customer_stage:'to_pay',payment_status:paid?'paid':'pending',payment_method:'GCash',payment_method_label:'QR Ph',
       payment_is_automated:true,payment_is_confirmed:paid,payment_is_refunded:false,payment_checkout_method:'qrph',
@@ -86,6 +86,9 @@ test('order details share hosted checkout and verified refresh on normal and Cus
     };
   })()`);
   await openOrder('/home-page/',102);
+  assert.equal(await h.run(`document.getElementById('customerOrderDetailTitle').textContent`),'Order Product No. 1');
+  assert.match(await h.run(`document.querySelector('#customerOrderDetailContent .customer-record-context').textContent`),/Reference #ORD-000102/);
+  assert(await h.run(`[...document.querySelectorAll('.customer-order-meta')].some(node => node.textContent.includes('Order Product No. 2'))`));
   assert.equal(await h.run(`!!document.querySelector('${receiptButton}')`), false);
   const links=await h.run(`Array.from(document.querySelectorAll('.customer-order-policy-link')).map(a=>({label:a.textContent.trim(),href:a.getAttribute('href'),target:a.target}))`);
   assert.deepEqual(links.map(a=>a.label),['Transaction Terms','Refund Policy']);

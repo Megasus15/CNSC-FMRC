@@ -86,6 +86,7 @@ class AppointmentController extends Controller
             $brief = AppointmentProducts::brief($input);
             $prior=\App\Models\AppointmentProductJob::where('customer_id',$request->user('sanctum')->id)->where('request_key',$request->input('request_key'))->first();
             if ($prior?->appointment_id) return response()->json(['message'=>'Appointment already booked.','data'=>$this->transformAppointment($prior->appointment)],201);
+            AppointmentProducts::validateCustomerFields($input);
             $service = AppointmentProducts::eligible((int) $brief['service_id']);
             $request->validate(['additional_notes' => 'nullable|string|max:2000']);
             $notes = AppointmentProducts::customerNotes($input, $request->input('additional_notes'));

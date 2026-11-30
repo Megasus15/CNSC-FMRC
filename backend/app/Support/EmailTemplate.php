@@ -183,16 +183,16 @@ final class EmailTemplate
             ],
         ],
         'payment_confirmed' => [
-            'label' => 'Payment confirmed',
+            'label' => 'Electronic Receipt',
             'group' => 'Orders',
-            'tokens' => ['customer_name', 'order_number', 'amount', 'status'],
+            'tokens' => ['customer_name', 'order_number', 'receipt_number', 'amount', 'status'],
             'defaults' => [
                 'header_title' => Branding::NAME,
                 'header_subtitle' => self::SUB,
-                'header_color' => self::MAROON,
-                'body_heading' => 'Payment confirmed',
-                'body_text' => "Hi {customer_name},\n\nWe confirmed your payment for order {order_number}. Your FMRC payment receipt is attached.\n\nYou can also download a copy from the payment section in My Orders.",
-                'footer_note' => self::ORDER_NOTE,
+                'header_color' => '#6b202b',
+                'body_heading' => 'Electronic Receipt',
+                'body_text' => 'This receipt records the payment FMRC confirmed for order {order_number}.',
+                'footer_note' => 'For payment inquiries and document requests, contact the FMRC team.',
             ],
         ],
         'return_request_received' => [
@@ -459,13 +459,14 @@ final class EmailTemplate
         $out = [];
 
         foreach (self::TEMPLATES as $slug => $meta) {
+            $receipt = $slug === PaymentReceiptTemplate::SLUG;
             $out[] = [
                 'slug' => $slug,
                 'label' => $meta['label'],
                 'group' => $meta['group'],
                 'tokens' => $meta['tokens'],
-                'defaults' => $meta['defaults'],
-                'saved' => self::stored($slug),
+                'defaults' => $receipt ? PaymentReceiptTemplate::defaults() : $meta['defaults'],
+                'saved' => $receipt ? PaymentReceiptTemplate::saved() : self::stored($slug),
             ];
         }
 
@@ -517,9 +518,9 @@ final class EmailTemplate
      * @param  array<string, mixed>  $tokens
      * @return array<string, string>
      */
-    public static function resolve(string $slug, array $tokens = []): array
+    public static function resolve(string $slug, array $tokens = [], ?array $override = null): array
     {
-        return self::merge($slug, self::stored($slug), $tokens);
+        return self::merge($slug, $override ?? self::stored($slug), $tokens);
     }
 
     /**
@@ -644,7 +645,7 @@ final class EmailTemplate
      *
      * @param  array<string, string>  $parts
      */
-    public static function shell(array $parts, string $extraHtml = '', ?array $contactFooter = null): string
+    public static function shell(array $parts, string $extraHtml = '', ?array $contactFooter = null, string $logo = '', bool $receipt = false): string
     {
         $headerColor = self::color($parts['header_color'] ?? '');
         $title = self::text($parts['header_title'] ?? Branding::NAME);
@@ -668,6 +669,9 @@ final class EmailTemplate
             . "<p style=\"margin:0;color:#718096;font-size:12px;\">{$note}</p>";
         $extra = trim($extraHtml) === '' ? '' : "\n            " . trim($extraHtml);
         $contactsHtml = EmailContacts::html($contactFooter);
+        $logoHtml = $logo === '' ? '' : '<img src="'.self::text($logo).'" alt="FMRC logo" width="52" height="52" style="display:block;margin:0 auto 12px;object-fit:contain;">';
+        $width = $receipt ? 'width:100%;' : '';
+        $padding = $receipt ? '24px 18px' : '32px 36px';
 
         return <<<HTML
 <!DOCTYPE html>
@@ -680,16 +684,16 @@ final class EmailTemplate
 <body style="margin:0;padding:0;background:#f4f4f6;font-family:'Segoe UI',Arial,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6;padding:30px 0;">
     <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.09);max-width:600px;">
+      <table width="600" cellpadding="0" cellspacing="0" style="{$width}background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.09);max-width:600px;">
         <!-- Header -->
         <tr>
           <td style="background:{$headerColor};padding:28px 36px;text-align:center;">
-            <h1 style="margin:0;color:#fff;font-size:22px;font-weight:700;letter-spacing:.3px;">{$title}</h1>{$subtitleHtml}
+            {$logoHtml}<h1 style="margin:0;color:#fff;font-size:22px;font-weight:700;letter-spacing:.3px;">{$title}</h1>{$subtitleHtml}
           </td>
         </tr>
         <!-- Body -->
         <tr>
-          <td style="padding:32px 36px;">{$headingHtml}{$bodyHtml}{$extra}{$noteHtml}
+          <td style="padding:{$padding};">{$headingHtml}{$bodyHtml}{$extra}{$noteHtml}
           </td>
         </tr>
         <!-- Footer -->
@@ -779,19 +783,6 @@ HTML;
      */
     public static function previewExtra(string $slug, ?string $accent = null): string
     {
-        if ($slug === 'payment_confirmed') {
-            $tokens = self::sampleTokens($slug);
-
-            return view('receipts.email-summary', [
-                'number' => 'FMRC-PR-000123',
-                'orderNumber' => $tokens['order_number'],
-                'amount' => $tokens['amount'],
-                'method' => 'QR Ph',
-                'paidOn' => 'Nov 21, 2026, 9:30 AM PHT',
-                'orderUrl' => null,
-            ])->render();
-        }
-
         $accent = self::color($accent ?? self::resolve($slug)['header_color']);
         $rows = '';
 

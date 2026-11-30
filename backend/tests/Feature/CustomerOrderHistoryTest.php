@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\{Order, OrderItem, OrderReturn, OrderReturnEvent, OrderTrackingEvent, Payment, User};
+use App\Services\CustomerOrderNumbers;
 use App\Support\CustomerOrderHistory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\{DB, Http};
@@ -62,6 +63,30 @@ class CustomerOrderHistoryTest extends TestCase
         $this->assertFalse($order->fresh()->is_archived);
         $this->remove($order)->assertOk()->assertJsonPath('removed_ids.0', $order->id);
         Http::assertNothingSent();
+    }
+
+    public function test_backfill_and_new_orders_keep_a_per_customer_number_after_removal(): void
+    {
+        $second = $this->order();
+        $first = $this->order(['customer_hidden_at' => now(), 'is_archived' => true]);
+        $first->forceFill(['created_at' => $second->created_at->copy()->subDay()])->save();
+        $other = User::factory()->create(['role' => 'customer']);
+        $otherOrder = $this->order(['customer_id' => $other->id]);
+        $this->order(['customer_id' => null]);
+        CustomerOrderNumbers::backfill();
+        $this->assertSame(1, $first->fresh()->customer_order_number);
+        $this->assertSame(2, $second->fresh()->customer_order_number);
+        $this->assertSame(1, $otherOrder->fresh()->customer_order_number);
+
+        $first->delete();
+        $second->delete();
+        CustomerOrderNumbers::backfill();
+        $next = DB::transaction(fn () => $this->order(CustomerOrderNumbers::attributes($this->customer->id)));
+        $this->getJson('/api/customer/orders')->assertOk()->assertJsonPath('data.0.customer_order_number', 3);
+        $this->getJson('/api/customer/orders/'.$next->id)->assertOk()->assertJsonPath('data.customer_order_number', 3)
+            ->assertJsonPath('data.order_no', $next->order_no);
+        Sanctum::actingAs($other);
+        $this->getJson('/api/customer/orders')->assertOk()->assertJsonPath('data.0.customer_order_number', 1);
     }
 
     public function test_processing_orders_and_missing_closure_dates_cannot_be_removed(): void

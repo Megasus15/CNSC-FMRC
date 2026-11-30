@@ -59,11 +59,13 @@
   const orderActionLocks = new Set();
   let availability, availabilityLoadedAt=0, availabilityPending, bookingDraft = null, bookingKey = uid(), bookingFinish = '', uploaded = new Set(), draftBusy = false, signingIn = false;
   const numberLimits = {quantity:[1,100000,1],unit_price:[0.01,100000,0.01],shipping_fee:[0,100000,0.01],budget:[0,10000000,0.01]};
+  const measurementLimit = 12;
+  const validBudget = value => /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(value) && Number(value) <= numberLimits.budget[1];
   let fieldSequence = 0;
   const requiredMark = '<span class="ap-required" aria-hidden="true">*</span>';
   const field = (name,label,value='',type='text',required=false,wide=false,help='',placeholder='') => {
     const limits=numberLimits[name.replace(/^spec_/,'')];
-    const attributes=type==='number'?`min="${limits?.[0]??0}" max="${limits?.[1]??100000}" step="${limits?.[2]??1}" inputmode="${limits?.[2]===0.01?'decimal':'numeric'}" data-ap-number="${limits?.[2]===0.01?'decimal':'integer'}"`:name==='delivery_postal_code'?'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="postal-code" data-ap-number="integer"':name==='delivery_contact_no'?'inputmode="tel" autocomplete="tel" maxlength="16" pattern="[+]?[0-9]{7,15}" placeholder="e.g. 09171234567"':name==='receipt_reference'?'maxlength="100"':name==='pickup_code'?'maxlength="20" autocomplete="off"':name==='lead_time'?'maxlength="300" placeholder="e.g. 5 working days after full payment"':`maxlength="${name.includes('name')?'160':name.startsWith('delivery_')?'200':'400'}"`;
+    const attributes=type==='number'?`min="${limits?.[0]??0}" max="${limits?.[1]??100000}" step="${limits?.[2]??1}" inputmode="${limits?.[2]===0.01?'decimal':'numeric'}" data-ap-number="${limits?.[2]===0.01?'decimal':'integer'}"`:name==='budget'&&!team?'inputmode="decimal" data-ap-budget':name==='delivery_postal_code'?'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="postal-code" data-ap-number="integer"':name==='delivery_contact_no'?'inputmode="tel" autocomplete="tel" maxlength="16" pattern="[+]?[0-9]{7,15}" placeholder="e.g. 09171234567"':name==='receipt_reference'?'maxlength="100"':name==='pickup_code'?'maxlength="20" autocomplete="off"':name==='lead_time'?'maxlength="300" placeholder="e.g. 5 working days after full payment"':`maxlength="${name.includes('name')?'160':name.startsWith('delivery_')?'200':'400'}"`;
     const id='ap-field-'+(++fieldSequence),hint=help?` aria-describedby="${id}-help"`:'';
     return `<label class="ap-field${wide?' is-wide':''}" for="${id}"><span>${esc(label)}${required?' '+requiredMark:''}</span>${type==='textarea'?`<textarea id="${id}" name="${esc(name)}" maxlength="2000" placeholder="${esc(placeholder)}"${hint} ${required?'required':''}>${esc(value)}</textarea>`:`<input id="${id}" name="${esc(name)}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}"${hint} ${attributes} ${required?'required':''}>`}${help?`<small id="${id}-help">${esc(help)}</small>`:''}</label>`;
   };
@@ -213,7 +215,8 @@
   };
   const measurementField = (prefix,value='',final=false) => {
     const id='ap-size-'+(++fieldSequence);
-    const number=(key,label)=>`<label class="ap-field" data-size-axis="${key}"><span>${label} <span data-size-required>${requiredMark}</span></span><input id="${id}-${key}" type="number" inputmode="decimal" min="0" step="any" data-size-value="${key}" data-ap-focus-key="${prefix}size-${key}" aria-label="${label}" placeholder="e.g. 10" disabled></label>`;
+    const numericAttributes = team ? 'type="number" min="0" step="any"' : `type="text" maxlength="${measurementLimit}"`;
+    const number=(key,label)=>`<label class="ap-field" data-size-axis="${key}"><span>${label} <span data-size-required>${requiredMark}</span></span><input id="${id}-${key}" ${numericAttributes} inputmode="decimal" data-size-value="${key}" data-ap-focus-key="${prefix}size-${key}" aria-label="${label}" placeholder="e.g. 10" disabled></label>`;
     return `<div class="ap-field is-wide ap-dimensions" data-ap-measurements data-size-final="${final}" role="group" aria-labelledby="${id}-label"><span id="${id}-label" class="ap-dimensions-label">Dimensions or size${final?' '+requiredMark:''}</span><input type="hidden" name="${esc(prefix)}dimensions" value="${esc(value)}"><div class="ap-measurement-controls"><label class="ap-field" for="${id}-mode"><span>Size entry${final?' '+requiredMark:''}</span><select id="${id}-mode" data-size-mode data-ap-focus-key="${prefix}size-mode" ${final?'required':''}><option value="">Choose size format</option><option value="rectangular">Rectangular</option><option value="round">Round</option><option value="custom">Describe another size</option>${!final?'<option value="advice">I need advice</option>':''}</select></label><label class="ap-field" data-size-unit-field for="${id}-unit" hidden><span>Unit ${requiredMark}</span><select id="${id}-unit" data-size-unit data-ap-focus-key="${prefix}size-unit" disabled><option value="">Choose a unit</option><option value="mm">Millimeters (mm)</option><option value="cm">Centimeters (cm)</option><option value="in">Inches (in)</option></select></label></div><div class="ap-measurement-values" data-size-values hidden>${number('length','Length')}${number('width','Width')}${number('diameter','Diameter')}${number('height','Height (optional)')}</div><label class="ap-field" data-size-custom-field for="${id}-custom" hidden><span>Describe the size ${requiredMark}</span><input id="${id}-custom" type="text" data-size-custom data-ap-focus-key="${prefix}size-custom" maxlength="400" placeholder="e.g. Shirt size M, or the same size as my attached design" disabled></label><small data-size-help>Use the unit you know. For example, 10 cm is 100 mm. You can ask FMRC for help.</small><output class="ap-size-preview" data-size-preview aria-live="polite" hidden></output></div>`;
   };
   function bindBriefFields(form) {
@@ -222,6 +225,21 @@
       if(grid.dataset.bound)continue;
       grid.dataset.bound='true';
       const prefix=grid.dataset.prefix||'',final=grid.dataset.final==='true',service=form.elements[prefix+'service_id'];
+      const budget = grid.querySelector('[data-ap-budget]');
+      if (budget) {
+        const checkBudget = () => {
+          const entered = budget.value.trim();
+          budget.setCustomValidity(!entered || validBudget(entered) ? '' : 'Enter a budget from ₱0 to ₱10,000,000 with up to two decimal places.');
+        };
+        const formatBudget = () => {
+          const entered = budget.value.trim();
+          if (validBudget(entered)) budget.value = Number(entered).toFixed(2);
+          checkBudget();
+        };
+        budget.addEventListener('input', checkBudget);
+        budget.addEventListener('blur', formatBudget);
+        formatBudget();
+      }
       const services=JSON.parse(grid.dataset.services||'[]');
       const advice=()=>{const box=form.elements[prefix+'needs_advice'];if(box&&!box.checked){box.checked=true;box.dispatchEvent(new Event('input',{bubbles:true}));}};
       const source=kind=>{
@@ -267,12 +285,31 @@
         const mode=root.querySelector('[data-size-mode]'),unit=root.querySelector('[data-size-unit]'),custom=root.querySelector('[data-size-custom]'),value=root.querySelector('input[type=hidden]'),preview=root.querySelector('[data-size-preview]'),inputs=Object.fromEntries([...root.querySelectorAll('[data-size-value]')].map(input=>[input.dataset.sizeValue,input]));
         let lastValue=value.value;
         const state=()=>({version:1,mode:mode.value,unit:unit.value,custom:custom.value,...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),raw:value.value});
-        const positive=input=>input.value!==''&&/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(input.value)&&Number.isFinite(Number(input.value))&&Number(input.value)>0;
+        const positive = input => (team || input.value.length <= measurementLimit)
+          && (team ? /^(?:\d+(?:\.\d*)?|\.\d+)$/ : /^(?:\d+(?:\.\d+)?|\.\d+)$/).test(input.value)
+          && Number.isFinite(Number(input.value)) && Number(input.value) > 0;
+        const measurementError = input => !team && input.value.length > measurementLimit
+          ? `Use up to ${measurementLimit} characters including the decimal point.`
+          : 'Enter a measurement greater than zero, such as 10 or 2.5.';
+        if (!team) {
+          for (const input of Object.values(inputs)) {
+            input.addEventListener('paste', event => {
+              const pasted = event.clipboardData?.getData('text');
+              if (pasted == null) return;
+              const next = input.value.slice(0, input.selectionStart) + pasted.trim() + input.value.slice(input.selectionEnd);
+              if (next.length <= measurementLimit) return;
+              event.preventDefault();
+              input.setCustomValidity(`Use up to ${measurementLimit} characters including the decimal point.`);
+              input.reportValidity();
+            });
+            input.addEventListener('blur', () => input.setCustomValidity(input.value && !positive(input) ? measurementError(input) : ''));
+          }
+        }
         const sync=(commit=true)=>{
           const geometric=['rectangular','round'].includes(mode.value);
           root.querySelector('[data-size-unit-field]').hidden=!geometric;unit.disabled=!geometric;unit.required=geometric;
           root.querySelector('[data-size-values]').hidden=!geometric;
-          for(const [key,input]of Object.entries(inputs)){const on=geometric&&(key==='height'||mode.value==='round'&&key==='diameter'||mode.value==='rectangular'&&['length','width'].includes(key));input.closest('[data-size-axis]').hidden=!on;input.disabled=!on;input.required=on&&key!=='height';input.closest('label').querySelector('[data-size-required]').hidden=key==='height';input.setCustomValidity('');}
+          for(const [key,input]of Object.entries(inputs)){const on=geometric&&(key==='height'||mode.value==='round'&&key==='diameter'||mode.value==='rectangular'&&['length','width'].includes(key));input.closest('[data-size-axis]').hidden=!on;input.disabled=!on;input.required=on&&key!=='height';input.closest('label').querySelector('[data-size-required]').hidden=key==='height';input.setCustomValidity(!team && on && input.value && !positive(input) ? measurementError(input) : '');}
           custom.closest('[data-size-custom-field]').hidden=mode.value!=='custom';custom.disabled=mode.value!=='custom';custom.required=mode.value==='custom';
           mode.setCustomValidity('');unit.setCustomValidity('');custom.setCustomValidity('');
           const size=mode.value==='rectangular'?[inputs.length.value,inputs.width.value,...(inputs.height.value?[inputs.height.value]:[])].filter(Boolean).join(' × '):mode.value==='round'?'Diameter '+inputs.diameter.value+(inputs.height.value?' × Height '+inputs.height.value:''):custom.value.trim();
@@ -280,7 +317,7 @@
           const text=complete?size+' '+unit.value:mode.value==='custom'?custom.value.trim():mode.value==='advice'?'I need advice':'';
           if(commit){value.value=text;lastValue=text;}
           preview.hidden=!complete;preview.textContent=complete?'Size: '+text:'';
-          root.querySelector('[data-size-help]').textContent=mode.value==='advice'?'FMRC will help you choose the size during your consultation.':'Use the unit you know. For example, 10 cm is 100 mm. You can ask FMRC for help.';
+          root.querySelector('[data-size-help]').textContent=mode.value==='advice'?'FMRC will help you choose the size during your consultation.':!team&&geometric?`Use up to ${measurementLimit} characters per measurement, including the decimal point.`:'Use the unit you know. For example, 10 cm is 100 mm. You can ask FMRC for help.';
           if(mode.value==='advice')advice();
         };
         const restore=saved=>{
@@ -297,12 +334,13 @@
           else if(raw.trim()){mode.value=raw==='I need advice'&&!final?'advice':'custom';custom.value=raw;}
           value.value=raw;lastValue=raw;sync(false);
         };
-        const validate=()=>{
+        const validate=(draft=false)=>{
           if(value.value!==lastValue)read(value.value);
           sync(false);
           if(['rectangular','round'].includes(mode.value)){
-            for(const input of Object.values(inputs))if(!input.disabled&&(input.required||input.value)&&!positive(input))input.setCustomValidity('Enter a measurement greater than zero.');
+            for(const input of Object.values(inputs))if(!input.disabled&&((!draft&&input.required)||input.value)&&!positive(input))input.setCustomValidity(measurementError(input));
           }
+          if (draft) return !Object.values(inputs).some(input => !input.disabled && input.value && !input.reportValidity());
           if(final&&(!mode.value||mode.value==='advice'||value.value==='I need advice'))mode.setCustomValidity('Confirm the product dimensions before sending the quotation.');
           if(mode.value==='custom'&&!custom.value.trim())custom.setCustomValidity('Describe the size, or choose I need advice.');
           return [mode,unit,custom,...Object.values(inputs)].every(input=>input.disabled||input.checkValidity());
@@ -340,11 +378,17 @@
     out.service_id=Number(get('service_id'));out.quantity=Number(get('quantity'))||1;
     out.needs_advice=!!form.elements[prefix+'needs_advice']?.checked;
     out.customer_notes_version=1;
+    if (!team) {
+      const mode = form.querySelector('[data-size-mode]')?.value;
+      if (mode) out.size_format = mode;
+    }
     if(form.id==='aptCustomFields') {
       if(bookingFinish)out.finish=bookingFinish;
       out.instructions=document.getElementById('aptDesc')?.value.trim()||'';
     }
-    if(get('budget'))out.budget=Number(get('budget')); if(get('preferred_date'))out.preferred_date=get('preferred_date');
+    const budget = get('budget');
+    if (budget) out.budget = team || validBudget(budget) ? Number(budget) : budget;
+    if(get('preferred_date'))out.preferred_date=get('preferred_date');
     return out;
   };
   const briefFields = (data={},services=[],prefix='',final=false,operator=false,booking=false) => {
@@ -358,7 +402,7 @@
     ${measurementField(prefix,data.dimensions,final)}
     ${suggestField(prefix+'material','Material',data.material,'material',final,final?'Confirm the material agreed with the customer.':'Choose an example, type another material, or ask FMRC for advice.','Search or type a material')}
     ${suggestField(prefix+'colors','Colors',data.colors,'colors',final,'Choose a color or describe a combination.','e.g. Maroon and white')}
-    ${!final?`${field(prefix+'budget','Budget (optional)',data.budget,'number',false,false,'Your estimated budget for the whole request, in pesos.','e.g. 500')}${field(prefix+'preferred_date','Preferred completion date',data.preferred_date,'date',false,false,'Your target date. FMRC will confirm the production schedule.')}
+    ${!final?`${field(prefix+'budget','Budget (optional)',data.budget,team?'number':'text',false,false,'Your estimated budget for the whole request, in pesos.',team?'e.g. 500':'e.g. 500.00')}${field(prefix+'preferred_date','Preferred completion date',data.preferred_date,'date',false,false,'Your target date. FMRC will confirm the production schedule.')}
       <label class="ap-check"><input type="checkbox" name="${prefix}needs_advice" ${data.needs_advice?'checked':''}><span>${operator?'The customer needs advice on some specifications.':'I need advice from the FMRC team on some specifications.'}</span></label>`:''}
     ${booking?'':field(prefix+'instructions','Additional notes (optional)',data.instructions,'textarea',false,true,'Add exact lettering, personalization, or other details FMRC should know.','e.g. Print “FMRC” on the front.')}
   </div>`;};
@@ -876,6 +920,7 @@
   async function saveDraft() {
     if(draftBusy)return; if(!token())return signIn(); const form=document.getElementById('aptCustomFields');
     if(!Number(form.elements.service_id.value))return popup('Choose an eligible FMRC service first.');
+    if (!form.querySelector('[data-ap-measurements]').apMeasurements.validate(true) || !form.elements.budget.reportValidity()) return;
     if(!validateBookingNotes())return;
     const intakeError=window.FMRCAppointmentIntake?.validate(window.FMRCAppointmentBooking?.files()||[]);if(intakeError)return popup(intakeError,'Check your uploads');
     const snapshot=()=>JSON.stringify({requirements:requirements(form),booking:bookingValues(),files:(window.FMRCAppointmentBooking?.files()||[]).map(fileKey),intake:window.FMRCAppointmentIntake?.snapshot()}),savedSnapshot=snapshot();

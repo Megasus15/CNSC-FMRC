@@ -8,7 +8,7 @@ use App\Models\OrderPaymentReceipt;
 use App\Models\User;
 use App\Services\OrderPaymentReceipts;
 use App\Services\PaymentReceiptPdf;
-use App\Support\EmailContacts;
+use App\Support\PaymentReceiptTemplate;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -152,22 +152,7 @@ final class ProcessPaymentReceipts extends Command
             return self::FAILURE;
         }
 
-        $contacts = EmailContacts::resolve();
-        $sample = (new OrderPaymentReceipt)->forceFill(['id' => 0, 'snapshot' => [
-            'order_number' => 'ORD-TEST-000123',
-            'customer_name' => 'FMRC Test Customer',
-            'paid_on' => now('Asia/Manila')->format('M j, Y, g:i A').' PHT',
-            'method' => 'QR Ph',
-            'reference' => 'DEMO-PAYMENT',
-            'quote' => null,
-            'lines' => [['name' => 'Laser-engraved bamboo tumbler', 'quantity' => 2, 'unit_centavos' => 37500, 'total_centavos' => 75000]],
-            'subtotal_centavos' => 75000,
-            'shipping_centavos' => 0,
-            'amount_centavos' => 75000,
-            'website' => $contacts['website_url'],
-            'phone' => $contacts['phone'],
-            'test_payment' => true,
-        ]]);
+        $sample = PaymentReceiptTemplate::sample();
 
         try {
             $this->send($email, new PaymentReceipt($sample, $pdf->render($sample)));

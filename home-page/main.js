@@ -9330,6 +9330,11 @@ document.addEventListener("DOMContentLoaded", () => {
         lightbox.classList.add("is-ready");
       };
 
+      const customerOrderReference = order => order.order_no_display || `#${order.order_no || order.order_id || order.id || "-"}`;
+      const customerOrderLabel = order => Number(order.customer_order_number) > 0
+        ? `Order Product No. ${Number(order.customer_order_number)}`
+        : `Order ${customerOrderReference(order)}`;
+
       const formatOrderDate = (isoDate) => {
         if (!isoDate) return "-";
         const date = new Date(isoDate);
@@ -9553,10 +9558,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const reviewSummary = reviewItemSummary(order);
                 const productName = escapeHtml(reviewSummary.title);
                 const itemNames = escapeHtml(reviewSummary.names);
-                const orderNo = escapeHtml(
-                  order.order_no_display ||
-                    `#${order.order_no || order.id || "-"}`,
-                );
+                const orderLabel = escapeHtml(customerOrderLabel(order));
                 const totalLabel = formatOrderCurrency(
                   Number(order.total_amount || 0) || 0,
                 );
@@ -9568,7 +9570,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="customer-torate-main">
                       <h4>${productName}</h4>
                       <p class="customer-order-item-names">${itemNames}</p>
-                      <p class="customer-order-meta">Order ${orderNo}</p>
+                      <p class="customer-order-meta">${orderLabel}</p>
                       <p class="customer-order-meta">Delivered &bull; ${formatOrderDate(order.created_at)}</p>
                     </div>
                     <div class="customer-torate-side">
@@ -9592,10 +9594,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const reviewSummary = reviewItemSummary(order);
                 const productName = escapeHtml(reviewSummary.title);
                 const itemNames = escapeHtml(reviewSummary.names);
-                const orderNo = escapeHtml(
-                  order.order_no_display ||
-                    `#${order.order_no || order.id || "-"}`,
-                );
+                const orderLabel = escapeHtml(customerOrderLabel(order));
                 const feedback = escapeHtml(order.rating_feedback || "");
                 const stars = Number(order.rating_stars || 0);
                 const adminReply = escapeHtml(order.rating_admin_reply || "");
@@ -9607,7 +9606,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="customer-rated-main">
                       <h4>${productName}</h4>
                       <p class="customer-order-item-names">${itemNames}</p>
-                      <p class="customer-order-meta">Order ${orderNo}</p>
+                      <p class="customer-order-meta">${orderLabel}</p>
                       <div class="customer-rated-stars">${renderStarsRow(stars)}<span class="customer-rated-score">${stars}.0</span></div>
                       ${
                         feedback
@@ -9742,9 +9741,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const returnNo = escapeHtml(
           returnRow?.return_no_display || `#${returnRow?.return_no || returnRow?.id || "-"}`,
         );
-        const orderNo = escapeHtml(
-          returnRow?.order_no_display || `#${returnRow?.order_no || returnRow?.order_id || "-"}`,
-        );
+        const orderLabel = escapeHtml(customerOrderLabel(returnRow));
         const quantity = Math.max(1, Number(returnRow?.quantity) || 1);
         const amount = resolveReturnAmount(returnRow);
         const latestEvent = returnRow?.latest_event || null;
@@ -9756,7 +9753,7 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
             <div class="customer-order-main">
               <h4>${escapeHtml(returnRow?.product_name || "Returned item")}</h4>
-              <p class="customer-order-meta">Return ${returnNo} &bull; Order ${orderNo}</p>
+              <p class="customer-order-meta">Return ${returnNo} &bull; ${orderLabel}</p>
               <p class="customer-order-meta">${escapeHtml(returnRow?.reason_label || "Return request")} &bull; ${escapeHtml(returnRow?.resolution_label || "Refund")} &bull; ${quantity} item${quantity > 1 ? "s" : ""}</p>
               <p class="customer-order-meta">Filed ${escapeHtml(returnRow?.requested_at_label || formatOrderDate(returnRow?.requested_at || returnRow?.created_at))}</p>
               ${
@@ -11562,10 +11559,7 @@ document.addEventListener("DOMContentLoaded", () => {
               const productName = escapeHtml(
                 order.product_name || "Custom Order",
               );
-              const orderNo = escapeHtml(
-                order.order_no_display ||
-                  `#${order.order_no || order.id || "-"}`,
-              );
+              const orderLabel = escapeHtml(customerOrderLabel(order));
               const paymentMethod = escapeHtml(order.payment_method_label || order.payment_method || "N/A");
 
               const numericTotal = Number(order.total_amount || 0);
@@ -11653,7 +11647,7 @@ document.addEventListener("DOMContentLoaded", () => {
                   </div>
                   <div class="customer-order-main">
                     <h4>${productName}</h4>
-                    <p class="customer-order-meta">Order ${orderNo} &bull; ${quantityLabel}</p>
+                    <p class="customer-order-meta">${orderLabel} &bull; ${quantityLabel}</p>
                     <p class="customer-order-meta">${paymentMethod} &bull; ${formatOrderDate(order.created_at)}</p>
                     ${paymentNoticeHtml}
                     ${cancelBandHtml}
@@ -11957,7 +11951,7 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
         `;
 
-        detailTitle.textContent = `Order ${detail.order_no_display || `#${detail.order_no || detail.id || '-'}`}`;
+        detailTitle.textContent = customerOrderLabel(detail);
         detailModal.querySelector('[data-order-record-eyebrow]').textContent = 'Order record';
         detailModal.dataset.recordType = 'order';
 
@@ -11969,7 +11963,7 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
 
           ${cancelDetailHtml}
-          <p class="customer-record-context">Placed ${escapeHtml(detail.created_at_label || formatOrderDate(detail.created_at))}</p>
+          <p class="customer-record-context">Placed ${escapeHtml(detail.created_at_label || formatOrderDate(detail.created_at))}${Number(detail.customer_order_number) > 0 ? ` &bull; Reference ${escapeHtml(customerOrderReference(detail))}` : ''}</p>
           <div class="customer-order-detail-items">
             <h4>Items (${detailItems.length || 1})</h4>
             <div class="customer-order-detail-items-list">

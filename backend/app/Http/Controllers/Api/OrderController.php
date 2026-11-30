@@ -17,6 +17,7 @@ use App\Services\AppointmentProducts;
 use App\Services\GatewayPayments;
 use App\Services\ShippingService;
 use App\Services\CommercePolicy;
+use App\Services\CustomerOrderNumbers;
 use App\Services\NinjaVanShipping;
 use App\Services\ShipmentTracking;
 use App\Services\OrderCompletion;
@@ -413,7 +414,7 @@ class OrderController extends Controller
                     'last_known_lng' => $isPickup
                         ? self::PICKUP_LONGITUDE
                         : ($validated['longitude'] ?? null),
-                ], $deliveryParts));
+                ], $deliveryParts, CustomerOrderNumbers::attributes($customer?->id)));
 
                 $order->order_no = $this->generateOrderNo((int) $order->id);
                 $order->save();
@@ -616,6 +617,7 @@ class OrderController extends Controller
             ->select($this->existingColumns('orders', [
                 'id',
                 'order_no',
+                'customer_order_number',
                 // Keep the custom-product identity in the projected list read.
                 // Otherwise orderData() sees a regular order even though its
                 // full detail is linked to an accepted custom quotation.
@@ -721,7 +723,9 @@ class OrderController extends Controller
                 // can print the order number without another query.
                 $orderReturn->setRelation('order', $order);
 
-                return ReturnPresenter::summary($orderReturn, false);
+                return ReturnPresenter::summary($orderReturn, false) + [
+                    'customer_order_number' => $order->customer_order_number,
+                ];
             }))
             ->values()
             ->all();
@@ -3800,6 +3804,7 @@ class OrderController extends Controller
             $summary['has_rating']=true;
         }
         if (strtolower((string) auth()->user()?->role) === 'customer') {
+            $summary['customer_order_number'] = $order->customer_order_number === null ? null : (int) $order->customer_order_number;
             $summary['history_removal'] = CustomerOrderHistory::state($order);
         }
         if ($summary['refund_review']['required']) {

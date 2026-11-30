@@ -3,30 +3,42 @@
 namespace App\Mail;
 
 use App\Models\OrderPaymentReceipt;
-use App\Services\OrderPaymentReceipts;
 use App\Support\Branding;
 use App\Support\EmailContacts;
-use App\Support\EmailTemplate;
+use App\Support\PaymentReceiptTemplate;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\Mailables\Headers;
+use Symfony\Component\Mime\Email;
+use Symfony\Component\Mime\Part\DataPart;
 
 final class PaymentReceipt extends Mailable
 {
-    public function __construct(private OrderPaymentReceipt $receipt, private ?string $samplePdf = null) {}
+    private const LOGO_CID = 'fmrc-receipt-logo@ucn-fabmanlab.com';
+
+    private string $logoSource = '';
+
+    public function __construct(private OrderPaymentReceipt $receipt, private ?string $samplePdf = null)
+    {
+        $logo = PaymentReceiptTemplate::logo($receipt);
+        if ($logo !== '') {
+            [$type, $encoded] = explode(';base64,', $logo, 2);
+            $this->logoSource = 'cid:'.self::LOGO_CID;
+            $this->withSymfonyMessage(static function (Email $message) use ($type, $encoded): void {
+                $image = new DataPart(base64_decode($encoded), 'FMRC logo', substr($type, 5));
+                $message->addPart($image->asInline()->setContentId(self::LOGO_CID));
+            });
+        }
+    }
 
     public function envelope(): Envelope
     {
-        $details = $this->receipt->snapshot;
-        $order = str_replace(["\r", "\n"], '', $details['order_number']);
-        $prefix = $details['test_payment'] ? '[Test] ' : '';
-
         return new Envelope(
             from: new Address(config('mail.from.address'), Branding::mailFromName()),
-            subject: $prefix.'Payment confirmed — '.$order,
+            subject: PaymentReceiptTemplate::subject($this->receipt),
         );
     }
 
@@ -37,26 +49,11 @@ final class PaymentReceipt extends Mailable
 
     public function content(): Content
     {
-        $details = $this->receipt->snapshot;
-        $amount = OrderPaymentReceipts::pesos($details['amount_centavos']);
         $frontend = rtrim((string) config('app.frontend_url'), '/');
         $base = EmailContacts::https($frontend) ? $frontend : 'https://ucn-fabmanlab.com';
-        $summary = view('receipts.email-summary', [
-            'number' => $this->receipt->number(),
-            'orderNumber' => $details['order_number'],
-            'amount' => $amount,
-            'method' => $details['method'],
-            'paidOn' => $details['paid_on'],
-            'orderUrl' => $this->receipt->exists ? $base.'/home-page/?orders=1&order_id='.$this->receipt->order_id : null,
-            'isSample' => $this->samplePdf !== null,
-        ])->render();
+        $orderUrl = $this->receipt->exists ? $base.'/home-page/?orders=1&order_id='.$this->receipt->order_id : null;
 
-        return new Content(htmlString: EmailTemplate::render('payment_confirmed', [
-            'customer_name' => $details['customer_name'],
-            'order_number' => $details['order_number'],
-            'amount' => $amount,
-            'status' => 'Payment confirmed',
-        ], $summary));
+        return new Content(htmlString: PaymentReceiptTemplate::email($this->receipt, $this->logoSource, $orderUrl));
     }
 
     public function attachments(): array

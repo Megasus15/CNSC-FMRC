@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Order;
 use App\Models\OrderPaymentReceipt;
+use App\Models\SiteSetting;
 use App\Models\User;
+use App\Support\PaymentReceiptTemplate;
 use Illuminate\Console\Scheduling\CallbackEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -76,6 +78,9 @@ class OrderPaymentReceiptsTest extends TestCase
         $preparing = $this->getJson($this->orderUrl($order))->assertOk()->assertJsonPath('data.payment_receipt.state', 'preparing');
         $this->getJson($download)->assertServiceUnavailable();
         $order->items()->update(['product_name' => 'Renamed after payment', 'unit_price' => 12]);
+        SiteSetting::set(PaymentReceiptTemplate::KEY, PaymentReceiptTemplate::setting(json_encode([
+            'receipt_design' => ['subject' => 'Revised subject {order_number}', 'labels' => ['amount' => 'Revised amount label']],
+        ])));
         $this->artisan('payment-receipts:process')->assertSuccessful();
         $this->artisan('payment-receipts:process')->assertSuccessful();
 
@@ -87,15 +92,23 @@ class OrderPaymentReceiptsTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf);
         $this->assertCount(1, $transport->messages());
         $email = $transport->messages()->sole()->getOriginalMessage();
-        $this->assertSame('Payment confirmed — '.$order->order_no, $email->getSubject());
+        $this->assertSame('Electronic Receipt — '.$order->order_no, $email->getSubject());
         $this->assertSame('UCN-FMRC', $email->getFrom()[0]->getName());
         $this->assertSame($order->customer->email, $email->getTo()[0]->getAddress());
         $this->assertStringContainsString('Amount paid', $email->getHtmlBody());
+        $this->assertStringContainsString('Catalog item', $email->getHtmlBody());
+        $this->assertStringContainsString('₱1,000.00', $email->getHtmlBody());
+        $this->assertStringContainsString('₱500.00', $email->getHtmlBody());
+        $this->assertStringNotContainsString('Renamed after payment', $email->getHtmlBody());
+        $this->assertStringNotContainsString('Revised amount label', $email->getHtmlBody());
         $this->assertStringContainsString($receipt->number(), $email->getHtmlBody());
         $this->assertStringContainsString('Official website', $email->getHtmlBody());
-        $this->assertCount(1, $email->getAttachments());
-        $this->assertSame($receipt->filename(), $email->getAttachments()[0]->getFilename());
-        $this->assertSame($pdf, $email->getAttachments()[0]->getBody());
+        $attachment = collect($email->getAttachments())->sole(fn ($part) => $part->getMediaSubtype() === 'pdf');
+        $this->assertSame($receipt->filename(), $attachment->getFilename());
+        $this->assertSame($pdf, $attachment->getBody());
+        $logo = collect($email->getAttachments())->sole(fn ($part) => $part->getMediaType() === 'image');
+        $this->assertStringContainsString('cid:'.$logo->getContentId(), $email->getHtmlBody());
+        $this->assertSame('inline', $logo->getPreparedHeaders()->getHeaderBody('Content-Disposition'));
 
         $this->getJson($this->orderUrl($order), ['If-None-Match' => $preparing->headers->get('ETag')])
             ->assertOk()->assertJsonPath('data.payment_receipt', ['number' => $receipt->number(), 'state' => 'ready']);
@@ -174,9 +187,9 @@ class OrderPaymentReceiptsTest extends TestCase
 
         $email = Mail::mailer('array')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
         $this->assertSame('designated-test@example.test', $email->getTo()[0]->getAddress());
-        $this->assertStringStartsWith('[Test] Payment confirmed', $email->getSubject());
+        $this->assertStringStartsWith('[Test] Electronic Receipt', $email->getSubject());
         $this->assertStringNotContainsString('Open My Orders', $email->getHtmlBody());
-        $this->assertStringStartsWith('%PDF-', $email->getAttachments()[0]->getBody());
+        $this->assertStringStartsWith('%PDF-', collect($email->getAttachments())->sole(fn ($part) => $part->getMediaSubtype() === 'pdf')->getBody());
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('order_payment_receipts', 0);
     }

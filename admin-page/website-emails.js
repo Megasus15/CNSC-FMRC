@@ -71,6 +71,9 @@ const DEFAULT_EDITABLE_PARTS = [
 ];
 const DEFAULT_CLEARABLE_PARTS = ["header_subtitle", "footer_note"];
 const FALLBACK_COLOR = "#800000";
+const RECEIPT_SLUG = "payment_confirmed";
+const RECEIPT_LOGO = "../images/FMRC Logo.png";
+const receiptSectionLabels = { details: "Payment details", items: "Order items", totals: "Payment totals" };
 
 /** part name -> the input that holds it. */
 const FIELD_IDS = {
@@ -80,6 +83,7 @@ const FIELD_IDS = {
   body_heading: "emailTplBodyHeading",
   body_text: "emailTplBodyText",
   footer_note: "emailTplFooterNote",
+  receipt_subject: "receiptSubject",
 };
 
 /** Fields a token chip may be inserted into. */
@@ -89,6 +93,7 @@ const TOKEN_TARGETS = [
   "body_heading",
   "body_text",
   "footer_note",
+  "receipt_subject",
 ];
 
 const token = () =>
@@ -107,6 +112,12 @@ const state = {
   saving: false, loaded: false, drafts: new Map(), resets: new Set(),
   previewTimer: 0,
   previewSeq: 0,
+  previewAbort: null,
+  previewPdfUrl: "",
+  previewFormat: "email",
+  receiptLogo: "",
+  receiptUploadId: 0,
+  receiptUploading: false,
   lastTokenTarget: "body_text",
 };
 
@@ -179,7 +190,122 @@ const partsOf = (row) => {
     out.header_color,
     safeColor(defaults.header_color),
   );
+  if (defaults.receipt_design) {
+    out.receipt_design = {
+      ...defaults.receipt_design,
+      ...saved.receipt_design,
+      labels: { ...defaults.receipt_design.labels, ...saved.receipt_design?.labels },
+    };
+  }
   return out;
+};
+
+const showReceiptLogo = message => {
+  el("receiptLogoPreview").src = state.receiptLogo || RECEIPT_LOGO;
+  el("restoreReceiptLogo").disabled = !state.receiptLogo;
+  el("receiptLogoStatus").textContent = message || (state.receiptLogo ? "Custom receipt logo" : "FMRC logo in use. Choose a PNG or JPEG to replace it.");
+};
+
+const fillReceiptFields = (row, design) => {
+  if (!el("receiptDesignFields")) return;
+  const enabled = Boolean(design);
+  el("receiptDesignFields").hidden = !enabled;
+  el("receiptPreviewToolbar").hidden = !enabled;
+  el("emailTplBodyHeadingLabel").textContent = enabled ? "Receipt title" : "Message heading";
+  el("emailTplHeaderColorLabel").textContent = enabled ? "Header and accent color" : "Header color";
+  el("emailTemplateEditableNote").textContent = enabled
+    ? "One design is used in the email and attached PDF. Payment details and totals come from the confirmed order. Saved designs apply to newly confirmed payments."
+    : "Edit the header, message and closing note. Order details, codes and buttons are filled in automatically.";
+  state.receiptUploadId++;
+  state.receiptUploading = false;
+  el("receiptLogoFile").value = "";
+  if (!enabled) return;
+
+  el("receiptSubject").value = design.subject;
+  el("receiptButtonLabel").value = design.button_label;
+  el("receiptSurfaceColor").value = design.surface_color;
+  state.receiptLogo = design.logo;
+  showReceiptLogo();
+  const positions = design.section_order.map((section, index) => `
+    <div class="field-stack">
+      <label for="receiptPosition${index}">Position ${index + 1}</label>
+      <select class="wm-input" id="receiptPosition${index}" data-receipt-position="${section}">
+        ${Object.entries(receiptSectionLabels).map(([key, label]) => `<option value="${key}"${key === section ? " selected" : ""}>${label}</option>`).join("")}
+      </select>
+    </div>`);
+  el("receiptSectionOrder").innerHTML = positions.join("");
+  el("receiptLabelFields").innerHTML = Object.entries(row.defaults.receipt_design.labels).map(([key, label]) => `
+    <div class="field-stack">
+      <label for="receiptLabel_${escHtml(key)}">${escHtml(label)} label</label>
+      <input class="wm-input" type="text" id="receiptLabel_${escHtml(key)}" data-receipt-label="${escHtml(key)}" value="${escHtml(design.labels[key])}" maxlength="48" required />
+    </div>`).join("");
+};
+
+const changeReceiptLogo = async input => {
+  const file = input.files?.[0];
+  if (!file) return;
+  const uploadId = ++state.receiptUploadId;
+  state.receiptUploading = true;
+  syncDirty();
+  el("receiptLogoStatus").textContent = "Preparing logo…";
+  const source = URL.createObjectURL(file);
+  try {
+    if (!["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      throw new Error("Choose a PNG or JPEG image up to 5 MB.");
+    }
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    let logo = "";
+    for (const limit of [256, 192, 120]) {
+      const scale = Math.min(1, limit / image.naturalWidth, limit / image.naturalHeight);
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      logo = canvas.toDataURL("image/png");
+      if (logo.length <= 87406) break;
+    }
+    if (logo.length > 87406) throw new Error("This logo is too detailed. Choose a smaller image.");
+    if (uploadId !== state.receiptUploadId) return;
+    state.receiptLogo = logo;
+    showReceiptLogo("Logo ready. Save All Changes to use it on new receipts.");
+    requestPreview();
+  } catch (error) {
+    if (uploadId === state.receiptUploadId) showReceiptLogo(error.message || "The logo could not be read.");
+  } finally {
+    URL.revokeObjectURL(source);
+    if (uploadId === state.receiptUploadId) {
+      input.value = "";
+      state.receiptUploading = false;
+      syncDirty();
+    }
+  }
+};
+
+const previewIsPdf = () => Boolean(el("receiptPdfPreview") && state.bySlug.get(state.activeSlug)?.defaults?.receipt_design) && state.previewFormat === "pdf";
+
+const clearReceiptPdf = () => {
+  if (state.previewPdfUrl) URL.revokeObjectURL(state.previewPdfUrl);
+  state.previewPdfUrl = "";
+  el("receiptPdfPreview").removeAttribute("src");
+  el("openReceiptPreviewPdf").removeAttribute("href");
+  el("openReceiptPreviewPdf").hidden = true;
+};
+
+const syncPreviewFormat = () => {
+  if (!el("receiptPreviewToolbar")) return;
+  const pdf = previewIsPdf();
+  el("emailTemplatePreview").hidden = pdf;
+  el("receiptPdfPreview").hidden = !pdf;
+  el("receiptPreviewSubject").hidden = true;
+  clearReceiptPdf();
+  el("receiptPreviewToolbar").querySelectorAll("[data-receipt-format]").forEach(button => {
+    const selected = button.dataset.receiptFormat === state.previewFormat;
+    button.setAttribute("aria-pressed", String(selected));
+    button.classList.toggle("btn-secondary", !selected);
+  });
 };
 
 const hasOverride = (row) =>
@@ -254,8 +380,25 @@ const currentParts = () => {
     out.header_color,
     safeColor(row?.defaults?.header_color),
   );
+  if (row?.defaults?.receipt_design) {
+    for (const part of state.editableParts) out[part] = out[part].trim();
+    if (!el("receiptDesignFields")) {
+      out.receipt_design = partsOf(state.resets.has(row.slug) ? { ...row, saved: {} } : row).receipt_design;
+      return out;
+    }
+    out.receipt_design = {
+      subject: el("receiptSubject").value.trim(),
+      surface_color: el("receiptSurfaceColor").value,
+      button_label: el("receiptButtonLabel").value.trim(),
+      logo: state.receiptLogo,
+      section_order: [...el("receiptSectionOrder").querySelectorAll("select")].map(input => input.value),
+      labels: Object.fromEntries([...el("receiptLabelFields").querySelectorAll("input")].map(input => [input.dataset.receiptLabel, input.value.trim()])),
+    };
+  }
   return out;
 };
+
+const sameParts = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const rememberActive = () => {
   const row = state.bySlug.get(state.activeSlug);
@@ -263,10 +406,10 @@ const rememberActive = () => {
   const now = currentParts();
   if (state.resets.has(row.slug)) {
     const defaults = partsOf({ ...row, saved: {} });
-    if (state.editableParts.every(part => defaults[part] === now[part])) return;
+    if (sameParts(defaults, now)) return;
     state.resets.delete(row.slug);
   }
-  if (state.editableParts.some(part => partsOf(row)[part] !== now[part])) state.drafts.set(row.slug, now);
+  if (!sameParts(partsOf(row), now)) state.drafts.set(row.slug, now);
   else state.drafts.delete(row.slug);
 };
 const isDirty = () => state.drafts.size > 0 || state.resets.size > 0 || footerDirty();
@@ -274,8 +417,8 @@ const isDirty = () => state.drafts.size > 0 || state.resets.size > 0 || footerDi
 /** What the status line reads while the form matches what is stored. */
 const savedStatusMessage = (row) =>
   hasOverride(row)
-    ? "Showing your saved wording."
-    : "Showing the original wording. Edits apply to new emails only.";
+    ? "Showing your saved template."
+    : "Showing the original template.";
 
 /**
  * Keep the status line honest about unsaved work. The preview updates as you
@@ -285,9 +428,10 @@ const savedStatusMessage = (row) =>
 const syncDirty = () => {
   rememberActive();
   const save = el("emailTemplateSaveBtn");
-  if (save) save.disabled = state.saving || !state.loaded || !isDirty();
+  if (save) save.disabled = state.saving || state.receiptUploading || !state.loaded || !isDirty();
   const row = state.bySlug.get(state.activeSlug);
   if (!row) return;
+  el("emailTemplateResetBtn").disabled = state.saving || state.resets.has(row.slug) || (!hasOverride(row) && !state.drafts.has(row.slug));
   setStatus(
     isDirty()
       ? "Unsaved changes. Choose Save All Changes to apply all edited templates."
@@ -315,8 +459,8 @@ const selectTemplate = (slug) => {
   const hint = el("emailTemplateHint");
   if (hint) {
     hint.textContent = edited
-      ? "This notification uses your saved wording. Restore Default puts the original back."
-      : "This notification still uses its original wording.";
+      ? "This template uses your saved settings."
+      : "This template uses FMRC’s default settings.";
   }
 
   const form = el("emailTemplateForm");
@@ -328,6 +472,8 @@ const selectTemplate = (slug) => {
   });
   const picker = el("emailTplHeaderColor");
   if (picker) picker.value = safeColor(parts.header_color);
+  fillReceiptFields(row, parts.receipt_design);
+  syncPreviewFormat();
 
   renderTokens(row);
   state.lastTokenTarget = "body_text";
@@ -385,17 +531,23 @@ const renderPreviewData = async () => {
   }
 
   const seq = ++state.previewSeq;
+  const abort = new AbortController();
+  state.previewAbort = abort;
+  const parts = currentParts();
+  const format = previewIsPdf() ? "pdf" : "email";
+  const example = el("receiptPreviewExample")?.value || "catalog";
   setPreviewState("Updating...");
 
   try {
     const response = await fetch(`${API}/admin/email-templates/preview`, {
       method: "POST",
+      signal: abort.signal,
       headers: {
         "Content-Type": "application/json",
-        Accept: "application/json",
+        Accept: format === "pdf" ? "application/json, application/pdf" : "application/json",
         Authorization: `Bearer ${authToken}`,
       },
-      body: JSON.stringify({ slug, parts: currentParts(), ...(state.footer ? {contact_footer:currentFooter()} : {}) }),
+      body: JSON.stringify({ slug, parts, ...(parts.receipt_design ? { format, example } : {}), ...(state.footer ? {contact_footer:currentFooter()} : {}) }),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
@@ -406,14 +558,28 @@ const renderPreviewData = async () => {
             : "The preview could not be rendered."),
       );
     }
-    const html = String((await response.json())?.data?.html || "");
-    // A slower earlier request must not overwrite a newer preview.
-    if (seq !== state.previewSeq || slug !== state.activeSlug) return;
-    const frame = el("emailTemplatePreview");
-    if (frame) frame.srcdoc = html;
+    if (format === "pdf") {
+      const pdf = await response.blob();
+      if (pdf.type !== "application/pdf" || await pdf.slice(0, 5).text() !== "%PDF-") throw new Error("The PDF preview could not be opened.");
+      if (abort.signal.aborted || seq !== state.previewSeq || slug !== state.activeSlug) return;
+      clearReceiptPdf();
+      state.previewPdfUrl = URL.createObjectURL(pdf);
+      el("receiptPdfPreview").src = state.previewPdfUrl;
+      el("openReceiptPreviewPdf").href = state.previewPdfUrl;
+      el("openReceiptPreviewPdf").hidden = false;
+    } else {
+      const preview = (await response.json())?.data;
+      if (abort.signal.aborted || seq !== state.previewSeq || slug !== state.activeSlug) return;
+      el("emailTemplatePreview").srcdoc = String(preview?.html || "");
+      const subject = el("receiptPreviewSubject");
+      if (subject) {
+        subject.hidden = !preview?.subject;
+        subject.textContent = preview?.subject || "";
+      }
+    }
     setPreviewState("Sample content");
   } catch (error) {
-    if (seq !== state.previewSeq) return;
+    if (abort.signal.aborted || seq !== state.previewSeq) return;
     setPreviewState("Preview unavailable");
     setStatus(error?.message || "The preview could not be rendered.", true);
   }
@@ -421,8 +587,9 @@ const renderPreviewData = async () => {
 
 const requestPreview = (immediate = false) => {
   syncDirty();
+  state.previewAbort?.abort();
   window.clearTimeout(state.previewTimer);
-  state.previewTimer = window.setTimeout(renderPreview, immediate ? 0 : 450);
+  state.previewTimer = window.setTimeout(renderPreview, immediate ? 0 : previewIsPdf() ? 700 : 450);
 };
 
 const broadcastUpdate = () => {
@@ -442,7 +609,7 @@ const broadcastUpdate = () => {
  * falls back to the compiled-in default wording.
  */
 const persist = async (isReset) => {
-  if (state.saving || !state.loaded) return;
+  if (state.saving || state.receiptUploading || !state.loaded) return;
   rememberActive();
   const row = state.bySlug.get(state.activeSlug);
   if (!row) return;
@@ -453,6 +620,7 @@ const persist = async (isReset) => {
   }
   if (!isDirty()) return;
   const submitted = new Map(state.drafts), resets = new Set(state.resets);
+  const changedReceipt = submitted.has(RECEIPT_SLUG) || resets.has(RECEIPT_SLUG);
   const changedFooter = footerDirty(), footerDraft = currentFooter(), resetFooter = state.footerReset;
   if (changedFooter && !resetFooter && footerFields.some(key => !el('emailContact_'+key).reportValidity())) return;
   const payload = Object.fromEntries([...submitted].map(([slug, parts]) => [state.keyPrefix + slug, JSON.stringify(parts)]));
@@ -467,11 +635,19 @@ const persist = async (isReset) => {
       method: 'PUT', headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify(payload),
     });
     if (!response.ok) { const error = await response.json().catch(()=>({})); throw new Error(response.status === 401 || response.status === 403 ? 'Sign in with an authorized Admin account before saving.' : error.message || 'Your template changes could not be saved. Please try again.'); }
-    if (changedFooter) {
+    if (changedFooter || changedReceipt) {
       const check = await fetch(`${API}/admin/email-templates`, {headers:{Accept:'application/json',Authorization:'Bearer '+token()},cache:'no-store'});
-      const saved = check.ok ? (await check.json())?.data?.contact_footer : null;
-      if (!saved || (!resetFooter && JSON.stringify(saved.effective) !== JSON.stringify(footerDraft)) || (resetFooter && saved.saved)) throw new Error('The save could not be confirmed. Your edits are kept; refresh or retry.');
-      state.footer = saved; state.footerReset = false; fillFooter(saved.effective);
+      const verified = check.ok ? (await check.json())?.data : null;
+      const contacts = verified?.contact_footer;
+      const receipt = verified?.templates?.find(template => template.slug === RECEIPT_SLUG);
+      const verifiedReceipt = !changedReceipt || (receipt && (resets.has(RECEIPT_SLUG) ? !hasOverride(receipt) : sameParts(partsOf(receipt), submitted.get(RECEIPT_SLUG))));
+      const verifiedFooter = !changedFooter || (contacts && (resetFooter ? !contacts.saved : sameParts(contacts.effective, footerDraft)));
+      if (!verifiedReceipt || !verifiedFooter) throw new Error('The save could not be confirmed. Your edits are kept here.');
+      if (changedFooter) {
+        state.footer = contacts;
+        state.footerReset = false;
+        fillFooter(contacts.effective);
+      }
     }
     submitted.forEach((parts, slug) => { state.bySlug.get(slug).saved = { ...parts }; });
     resets.forEach(slug => { state.bySlug.get(slug).saved = {}; });
@@ -576,6 +752,35 @@ const requestSelect = slug => {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
+  for (const id of ["receiptButtonLabel", "receiptSurfaceColor", "receiptLabelFields"]) {
+    el(id)?.addEventListener("input", () => requestPreview());
+  }
+  el("receiptSectionOrder")?.addEventListener("change", event => {
+    const moved = event.target.closest("[data-receipt-position]");
+    if (!moved) return;
+    const fields = [...el("receiptSectionOrder").querySelectorAll("select")];
+    const other = fields.find(input => input !== moved && input.value === moved.value);
+    if (other) other.value = moved.dataset.receiptPosition;
+    fields.forEach(input => { input.dataset.receiptPosition = input.value; });
+    requestPreview(true);
+  });
+  el("receiptLogoFile")?.addEventListener("change", event => void changeReceiptLogo(event.target));
+  el("restoreReceiptLogo")?.addEventListener("click", () => {
+    state.receiptUploadId++;
+    state.receiptUploading = false;
+    state.receiptLogo = "";
+    el("receiptLogoFile").value = "";
+    showReceiptLogo();
+    requestPreview();
+  });
+  el("receiptPreviewExample")?.addEventListener("change", () => requestPreview(true));
+  el("receiptPreviewToolbar")?.addEventListener("click", event => {
+    const button = event.target.closest("[data-receipt-format]");
+    if (!button || state.previewFormat === button.dataset.receiptFormat) return;
+    state.previewFormat = button.dataset.receiptFormat;
+    syncPreviewFormat();
+    requestPreview(true);
+  });
   footerFields.forEach(key => el('emailContact_'+key)?.addEventListener('input',()=>{state.footerReset=false;requestPreview();}));
   el('emailContactsRestore')?.addEventListener('click',()=>{
     if (!state.footer || state.saving) return;
@@ -645,7 +850,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const row = state.bySlug.get(state.activeSlug);
     if (!row) return;
     window.showAdminConfirmPopup?.(
-      'Save all edited email templates? New emails will use the saved wording.',
+      'Save all edited email templates and receipt settings?',
       {
         title: "Save All Changes",
         confirmText: "Save",
@@ -658,7 +863,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const row = state.bySlug.get(state.activeSlug);
     if (!row) return;
     window.showAdminConfirmPopup?.(
-      `Restore the original wording of "${row.label}" in this draft? Apply it with Save All Changes.`,
+      `Restore the default settings for "${row.label}" in this draft? Apply them with Save All Changes.`,
       {
         title: "Restore Default",
         confirmText: "Restore",
