@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const base = () => (window.APP_API_BASE_URL || ((['localhost','127.0.0.1'].includes(location.hostname) && location.port !== '8000') ? location.protocol + '//' + location.hostname + ':8000/api' : location.origin + '/api')).replace(/\/$/, '');
-  let dialog, orderId, timer, busy = false, delay = 3000, lastStatus, generation = 0, continuing = false, shouldPoll = true, failures = 0;
+  let dialog, orderId, timer, busy = false, delay = 3000, lastStatus, generation = 0, continuing = false, shouldPoll = true, failures = 0, checkoutError = '';
   const request = async (path, method = 'GET') => {
     const token = localStorage.getItem('customer_token');
     if (!token) throw new Error('Sign in to view this payment in My Orders.');
@@ -51,22 +51,44 @@
     dialog.addEventListener('close', () => {
       // Native close events are queued; an immediate reopen already owns a new request.
       if (dialog.open) return;
-      clearTimeout(timer); orderId = null; generation++; busy = false; continuing = false;
+      clearTimeout(timer); orderId = null; generation++; busy = false; continuing = false; checkoutError = '';
     });
     dialog.querySelector('[data-gateway-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-gateway-done]').onclick = () => dialog.close();
     dialog.querySelector('[data-gateway-refresh]').onclick = () => poll({interactive: true});
     dialog.querySelector('[data-gateway-continue]').onclick = async () => {
       if (continuing || !orderId) return;
-      clearTimeout(timer); generation++; busy = false;
+      clearTimeout(timer); generation++; busy = false; checkoutError = '';
       const current = generation;
       continuing = true; setBusy(true);
       try {
         const data = await request('/customer/orders/' + orderId + '/payment-checkout', 'POST');
         if (current !== generation || !dialog.open) return;
-        if (data.checkout_url) redirect(data.checkout_url); else render(data);
-      } catch (e) { if (current === generation && dialog.open) showError(e.message); }
-      finally { if (current === generation) { continuing = false; setBusy(false); void poll(); } }
+        if (data.checkout_url) { redirect(data.checkout_url); return; }
+        checkoutError = data.checkout_error
+          || (data.attempt_status === 'failed'
+            ? 'Online checkout could not be started with PayMongo. Please try again or contact FMRC.'
+            : (data.status === 'pending' && !data.payment_blocked_reason && !data.exception && data.retry_allowed)
+              ? 'Online checkout could not be opened right now. Please try again in a moment.'
+              : '');
+        render(data);
+      } catch (e) {
+        if (current === generation && dialog.open) {
+          checkoutError = e.message || 'Unable to start online checkout.';
+          showError(checkoutError);
+        }
+      }
+      finally {
+        if (current === generation) {
+          continuing = false; setBusy(false);
+          if (checkoutError) {
+            clearTimeout(timer);
+            if (dialog.open && orderId) timer = setTimeout(poll, delay);
+          } else {
+            void poll();
+          }
+        }
+      }
     };
   };
   const setBusy = value => {
@@ -92,7 +114,10 @@
     const closedPaid = data.status === 'paid' && ['cancelled','rejected'].includes(data.order_status);
     const refundLabels = {requested:'Awaiting FMRC approval',submitting:'Processing',pending:'Processing',unknown:'Awaiting confirmation',succeeded:'Confirmed',failed:'Needs FMRC review',rejected:'Request declined — contact FMRC'};
     const canContinue = !data.payment_blocked_reason && data.status !== 'paid' && data.status !== 'refunded' && !data.exception && Boolean(data.checkout_url || data.retry_allowed);
-    dialog.querySelector('[data-gateway-error]').hidden = true;
+    if (data.status === 'paid' || data.status === 'refunded' || data.checkout_url || data.payment_blocked_reason || data.exception) checkoutError = '';
+    const errorEl = dialog.querySelector('[data-gateway-error]');
+    errorEl.hidden = !checkoutError;
+    if (checkoutError) errorEl.textContent = checkoutError;
     const status = dialog.querySelector('[data-gateway-status]');
     status.dataset.state = refundRequested || refundProcessing || closedPaid || data.payment_blocked_reason ? 'review' : data.exception ? 'review' : data.status;
     const statusText = claimable.length ? 'Claim your refund' : expiredClaim ? 'Refund claim needs review' : refundProcessing ? 'Refund processing' : refundRequested ? 'Refund requested' : data.status === 'refunded' ? 'Refunded' : closedPaid ? 'Refund needs review' : data.exception ? 'Needs review' : data.status === 'paid' ? 'Payment confirmed' : data.payment_blocked_reason ? (data.review?.label || 'Payment unavailable') : data.attempt_status === 'expired' ? 'Checkout expired' : 'Awaiting payment';
@@ -114,7 +139,9 @@
       : data.payment_blocked_reason ? data.payment_blocked_reason
       : data.exception ? 'Your payment needs review. Please contact FMRC before attempting another payment.'
       : data.attempt_status === 'expired' ? 'This checkout has expired. You can start a new secure payment.'
-      : ['creating','unknown'].includes(data.attempt_status) ? 'We are checking your payment request. Please wait; do not pay again.'
+      : data.attempt_status === 'failed' ? (canContinue ? 'Online checkout could not be started. Continue to try again, or contact FMRC if this continues.' : 'Online checkout could not be started for this order. Contact FMRC for assistance.')
+      : ['creating','unknown'].includes(data.attempt_status) ? (canContinue ? 'The previous checkout request did not open. Continue safely to retry the payment QR.' : 'We are checking your payment request. Please wait; do not pay again.')
+      : !canContinue ? 'Online payment is temporarily unavailable. Check payment if you have already paid, or contact FMRC for assistance.'
       : qrph ? 'Payment has not been confirmed. Continue to the payment QR, or check again if you have already paid.'
       : 'Payment has not been confirmed. Continue to GCash to authorize it, or check again if you have already paid.';
     const messageEl = dialog.querySelector('[data-gateway-message]');
@@ -135,7 +162,7 @@
     if (!dialog?.open || !orderId || document.hidden || continuing) return;
     if (busy) { if (interactive) setBusy(true); return; }
     busy = true; const current = generation, requestedOrder = orderId;
-    if (interactive) setBusy(true);
+    if (interactive) { checkoutError = ''; setBusy(true); }
     try {
       const data = await request('/customer/orders/' + requestedOrder + '/payment-status');
       if (current !== generation || !dialog.open) return;
@@ -161,7 +188,7 @@
     }
   };
   const open = id => {
-    ensure(); clearTimeout(timer); generation++; busy = false; continuing = false;
+    ensure(); clearTimeout(timer); generation++; busy = false; continuing = false; checkoutError = '';
     orderId = String(id); lastStatus = null; delay = 3000; shouldPoll = true; failures = 0;
     dialog.querySelector('[data-gateway-title]').textContent = 'Payment details';
     dialog.querySelector('[data-gateway-message]').textContent = 'Checking your payment status\u2026';

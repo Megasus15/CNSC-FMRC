@@ -1,0 +1,120 @@
+{
+  "checked_at": "2026-11-17T12:04:55.404723+00:00",
+  "commit": "d511d4d8081764e9eeef2e8c8f5581f9794269cb",
+  "pages": [
+    {
+      "path": "home-page/main.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "about-page/about.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "services-page/service.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "contact-page/contact.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "products-page/product.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "products-page/transaction-terms.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "products-page/refund-policy.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "customer-auth/auth.html",
+      "status": 200,
+      "version": true,
+      "support_card": null
+    },
+    {
+      "path": "admin-page/customer-inquiries.html",
+      "status": 200,
+      "version": true,
+      "support_card": true
+    },
+    {
+      "path": "staff-page/customer-inquiries.html",
+      "status": 200,
+      "version": true,
+      "support_card": true
+    }
+  ],
+  "assets": [
+    {
+      "path": "home-page/customer-support.js",
+      "status": 200,
+      "matches_local": true,
+      "sha256": "416ddd49936f92a4b03bbfd7000be2183467d610f163a35a1f1ff9b706c9ed54"
+    },
+    {
+      "path": "home-page/customer-support.css",
+      "status": 200,
+      "matches_local": true,
+      "sha256": "e98f637d9228de5f491b339978b185ae570cb217b480ae58d0ecb7920afcde22"
+    },
+    {
+      "path": "admin-page/customer-support.js",
+      "status": 200,
+      "matches_local": true,
+      "sha256": "eac18dec2e72a9b9b1e84b10f9e8385a37fa1d45df5db0c2b6ae407b337de655"
+    },
+    {
+      "path": "admin-page/customer-support.css",
+      "status": 200,
+      "matches_local": true,
+      "sha256": "bf88cf88c56fb2eda93a2588fb98b6d1c8b793079632ff40662b354526ab1c72"
+    },
+    {
+      "path": "admin-page/support-settings.js",
+      "status": 200,
+      "matches_local": true,
+      "sha256": "77b4596156353b749d7f3fb32edae942ecd4a504cf250027865b63876ededc12"
+    }
+  ],
+  "availability": {
+    "installed": true,
+    "available": false
+  },
+  "knowledge": {
+    "installed": true,
+    "answer_count": 16
+  },
+  "mutations_performed": false,
+  "browser": {
+    "guest": true,
+    "mutations_performed": false,
+    "version": "2026.1117.3",
+    "launcher": {
+      "width": 52,
+      "height": 52,
+      "label": "Open FMRC Help"
+    },
+    "greeting": true,
+    "hidden_during_notifications": true,
+    "mobile_fits": true
+  }
+}

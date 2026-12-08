@@ -204,3 +204,37 @@ test('unsafe or expired refund links never become clickable claims', async () =>
   assert.equal(h.fields.get('[data-gateway-claims]').hidden,true);
   assert.equal(h.fields.get('[data-gateway-status]').textContent,'Refund claim needs review');
 });
+
+test('checkout rejection displays safe error and preserves retry until resolved or rechecked', async () => {
+  const h=harness({status:'pending',checkout_method:'qrph',method_label:'QR Ph',retry_allowed:true,checkout_url:null,refunds:[]});
+  await h.open();
+  h.context.fetch=async(_url,options)=>{
+    if (options.method==='POST') return {ok:true,json:async()=>({status:'pending',attempt_status:'failed',checkout_method:'qrph',method_label:'QR Ph',retry_allowed:true,checkout_url:null,checkout_error:'QR Ph checkout could not be started for this order. Contact FMRC to verify the payment method or order details.',refunds:[]})};
+    return {ok:true,json:async()=>({status:'pending',attempt_status:'failed',checkout_method:'qrph',method_label:'QR Ph',retry_allowed:true,checkout_url:null,refunds:[]})};
+  };
+  await h.fields.get('[data-gateway-continue]').onclick();
+  assert.equal(h.fields.get('[data-gateway-error]').hidden,false);
+  assert.match(h.fields.get('[data-gateway-error]').textContent,/QR Ph checkout could not be started/);
+  assert.equal(h.fields.get('[data-gateway-continue]').hidden,false);
+  assert.equal(h.timers.size,1);
+  await h.tick();
+  assert.equal(h.fields.get('[data-gateway-error]').hidden,false);
+  await h.fields.get('[data-gateway-refresh]').onclick();
+  assert.equal(h.fields.get('[data-gateway-error]').hidden,true);
+});
+
+test('HTTP checkout failure keeps its error visible and retryable unknown states remain actionable', async () => {
+  const h=harness({status:'pending',attempt_status:'unknown',checkout_method:'qrph',method_label:'QR Ph',retry_allowed:true,checkout_url:null,refunds:[]});
+  await h.open();
+  assert.equal(h.fields.get('[data-gateway-continue]').hidden,false);
+  assert.match(h.fields.get('[data-gateway-message]').textContent,/retry the payment QR/);
+  h.context.fetch=async(_url,options)=>{
+    if (options.method==='POST') return {ok:false,status:422,json:async()=>({message:'GCash is temporarily unavailable. Please try again later.'})};
+    return {ok:true,json:async()=>({status:'pending',attempt_status:'unknown',checkout_method:'qrph',method_label:'QR Ph',retry_allowed:true,checkout_url:null,refunds:[]})};
+  };
+  await h.fields.get('[data-gateway-continue]').onclick();
+  assert.equal(h.fields.get('[data-gateway-error]').hidden,false);
+  assert.match(h.fields.get('[data-gateway-error]').textContent,/temporarily unavailable/);
+  await h.tick();
+  assert.equal(h.fields.get('[data-gateway-error]').hidden,false);
+});

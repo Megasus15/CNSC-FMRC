@@ -63,9 +63,18 @@ class PayMongoService
             // Never automatically retry money-moving POSTs. An ambiguous result is reconciled first.
             if ($response->successful()) return $response->json();
             if ($method === 'GET' && $response->status() === 404 && preg_match('/^v1\/refunds\/ref_[A-Za-z0-9]+$/',$path)) return ['not_found'=>true];
-            Log::warning('Payment provider request failed', ['path' => strtok($path, '?'), 'status' => $response->status()]);
+            $error = $response->json('errors.0') ?? [];
+            $detail = is_string($error['detail'] ?? null)
+                ? preg_replace('/\b(?:sk|pk|whsec)_[A-Za-z0-9_]+/', '[redacted]', mb_substr($error['detail'], 0, 200))
+                : '';
+            Log::warning('Payment provider request failed', array_filter([
+                'path' => strtok($path, '?'),
+                'status' => $response->status(),
+                'error_code' => is_string($error['code'] ?? null) ? $error['code'] : null,
+                'error_source' => is_array($error['source'] ?? null) ? ($error['source']['pointer'] ?? ($error['source']['attribute'] ?? null)) : null,
+                'detail' => $detail !== '' ? $detail : null,
+            ], fn ($value) => $value !== null));
             if ($method === 'POST' && in_array($response->status(), [400,401,403,404,422], true)) {
-                $error = $response->json('errors.0') ?? [];
                 $failure = \App\Support\RefundStatus::failure(is_string($error['code'] ?? null) ? $error['code'] : null,
                     is_string($error['detail'] ?? null) ? $error['detail'] : '', $response->status(), $error['source'] ?? []);
                 return ['rejected' => true] + $failure;
@@ -102,9 +111,15 @@ class PayMongoService
     }
     public function createCheckoutSession(int $amountCentavos, string $description, string $orderNo, int $orderId, int $paymentId, string $appContext = '', string $attemptToken = '', ?string $checkoutMethod = null): ?array {
         $checkoutMethod ??= $this->checkoutMethod();
-        if (!self::supportsMethod($checkoutMethod)) return null;
+        if (!self::supportsMethod($checkoutMethod)) {
+            Log::warning('PayMongo checkout session skipped', ['order_id' => $orderId, 'reason' => 'unsupported_method', 'checkout_method' => $checkoutMethod]);
+            return null;
+        }
         $base = rtrim((string) (config('app.frontend_url') ?: config('app.url')), '/');
-        if (app()->environment('production') && !str_starts_with($base, 'https://')) return null;
+        if (app()->environment('production') && !str_starts_with($base, 'https://')) {
+            Log::warning('PayMongo checkout session skipped', ['order_id' => $orderId, 'reason' => 'insecure_redirect_base', 'scheme' => parse_url($base, PHP_URL_SCHEME)]);
+            return null;
+        }
         $page = $base.($appContext === 'customer' ? '/apps/customer' : '').'/products-page/product.html';
         return $this->request('POST', 'v2/checkout_sessions', [
             'line_items' => [['currency' => 'PHP', 'amount' => $amountCentavos, 'name' => $description, 'quantity' => 1]],

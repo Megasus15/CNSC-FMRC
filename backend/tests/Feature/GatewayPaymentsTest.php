@@ -1096,4 +1096,43 @@ class GatewayPaymentsTest extends TestCase {
         $this->assertSame($metadata['failure_message'],$details->failure_message);
     }
 
+    public function test_approved_order_surfaces_safe_checkout_error_and_recovers_after_rejection_or_timeout(): void {
+        config(['payments.paymongo.checkout_method'=>'qrph','payments.paymongo.enabled'=>true,'payments.gateway'=>'paymongo']);
+        $o=$this->order(['review_status'=>'pending']);
+        Sanctum::actingAs($o->customer);
+        $this->postJson('/api/customer/orders/'.$o->id.'/payment-checkout')->assertUnprocessable();
+
+        Sanctum::actingAs(User::factory()->create(['role'=>'admin']));
+        $this->postJson('/api/admin/orders/'.$o->id.'/review',['decision'=>'approve'])->assertOk();
+
+        Sanctum::actingAs($o->customer);
+        Http::fake(['api.paymongo.com/v2/checkout_sessions'=>Http::sequence()
+            ->push(['errors'=>[['code'=>'parameter_invalid','detail'=>'Raw provider detail sk_test_secret','source'=>['pointer'=>'attributes.payment_method_types']]]],422)
+            ->push([],503)
+            ->push(['data'=>['id'=>'cs_recovered','attributes'=>['checkout_url'=>'https://checkout.paymongo.com/recovered','livemode'=>false]]]),
+        ]);
+
+        $rejected=$this->postJson('/api/customer/orders/'.$o->id.'/payment-checkout')->assertOk();
+        $rejected->assertJsonPath('attempt_status','failed')->assertJsonPath('checkout_url',null)->assertJsonPath('retry_allowed',true);
+        $this->assertNotEmpty($rejected->json('checkout_error'));
+        $this->assertStringNotContainsString('sk_test_secret',(string)$rejected->json('checkout_error'));
+        $this->assertStringNotContainsString('Raw provider',(string)$rejected->json('checkout_error'));
+        $this->assertStringNotContainsString('refund',strtolower((string)$rejected->json('checkout_error')));
+
+        $timedOut=$this->postJson('/api/customer/orders/'.$o->id.'/payment-checkout')->assertOk();
+        $timedOut->assertJsonPath('attempt_status','unknown')->assertJsonPath('checkout_url',null)->assertJsonPath('retry_allowed',true);
+        $this->assertNotEmpty($timedOut->json('checkout_error'));
+        $this->getJson('/api/customer/orders/'.$o->id.'/payment-status')->assertOk()->assertJsonPath('attempt_status','unknown')->assertJsonPath('retry_allowed',true);
+
+        $recovered=$this->postJson('/api/customer/orders/'.$o->id.'/payment-checkout')->assertOk();
+        $recovered->assertJsonPath('checkout_url','https://checkout.paymongo.com/recovered')->assertJsonPath('attempt_status','pending');
+        $this->assertNull($recovered->json('checkout_error'));
+
+        $attempts=DB::table('payment_attempts')->where('payment_id',$o->payment->id)->orderBy('id')->get();
+        $this->assertCount(2,$attempts);
+        $requests=Http::recorded();
+        $this->assertCount(3,$requests);
+        $this->assertSame($requests[1][0]->header('Idempotency-Key'),$requests[2][0]->header('Idempotency-Key'));
+    }
+
 }

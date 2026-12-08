@@ -74,26 +74,41 @@ class GatewayPayments
             ]);
             return DB::table('payment_attempts')->find($id);
         });
-        if ($attempt && !$attempt->checkout_id) $this->createSession($attempt);
-        return $this->state($order->fresh());
+        $checkoutError = null;
+        if ($attempt && !$attempt->checkout_id) $checkoutError = $this->createSession($attempt);
+        $state = $this->state($order->fresh());
+        if ($checkoutError && empty($state['checkout_url']) && empty($state['payment_blocked_reason'])) {
+            $state['checkout_error'] = $checkoutError;
+        }
+        return $state;
     }
-    public function createSession(object $attempt, bool $recoverForClosure = false): void {
-        if ((bool) $attempt->livemode !== $this->provider->isLive() || !$this->provider->acceptsNewPayments() || !PayMongoService::supportsMethod($attempt->checkout_method)) return;
+    public function createSession(object $attempt, bool $recoverForClosure = false): ?string {
+        if ((bool) $attempt->livemode !== $this->provider->isLive()) return 'Online payment configuration changed since this order was created. Contact FMRC for assistance.';
+        if (!$this->provider->acceptsNewPayments() || !PayMongoService::supportsMethod($attempt->checkout_method)) return 'Online payment is temporarily unavailable. Please try again later.';
         // Provider keys expire at 24h. Never repeat an unresolved POST after that boundary.
         if (Carbon::parse($attempt->created_at)->lt(now()->subHours(23))) {
-            DB::table('payment_attempts')->where('id', $attempt->id)->update(['exception' => 'checkout_requires_reconciliation']); return;
+            DB::table('payment_attempts')->where('id', $attempt->id)->update(['exception' => 'checkout_requires_reconciliation']); return null;
         }
         $payment = Payment::findOrFail($attempt->payment_id); $order = $payment->order;
-        if (OrderReview::blockedReason($order)) return;
+        if (OrderReview::blockedReason($order)) return null;
         // Recovery repeats only this attempt's original idempotency key, then the caller expires it.
         // It must remain possible after a quote closes; otherwise a lost create response can never be reconciled.
-        if (AppointmentProducts::custom($order) && !$recoverForClosure && ($order->collection_hold || !\App\Models\AppointmentProductQuote::whereKey($order->appointment_product_quote_id)->where('state','accepted')->where('expires_at','>',now())->exists())) return;
-        if ($payment->status !== 'pending' || in_array($order->lifecycle_status, ['cancelled','rejected','completed'], true)) return;
+        if (AppointmentProducts::custom($order) && !$recoverForClosure && ($order->collection_hold || !\App\Models\AppointmentProductQuote::whereKey($order->appointment_product_quote_id)->where('state','accepted')->where('expires_at','>',now())->exists())) return null;
+        if ($payment->status !== 'pending' || in_array($order->lifecycle_status, ['cancelled','rejected','completed'], true)) return null;
         $session = $this->provider->createCheckoutSession((int) $attempt->amount_centavos, \App\Support\Branding::NAME.' Order '.$order->order_no, $order->order_no, $order->id, $payment->id, $attempt->app_context, $attempt->token, $attempt->checkout_method);
-        if ($session['rejected'] ?? false) { DB::table('payment_attempts')->where('id', $attempt->id)->whereNull('checkout_id')->update(['status' => 'failed', 'updated_at' => now()]); return; }
+        if ($session['rejected'] ?? false) {
+            DB::table('payment_attempts')->where('id', $attempt->id)->whereNull('checkout_id')->update(['status' => 'failed', 'updated_at' => now()]);
+            return $this->checkoutRejectionMessage($session, (string) $attempt->checkout_method);
+        }
         $id = $session['data']['id'] ?? null; $attrs = $session['data']['attributes'] ?? [];
         if (!$id || !$this->safeUrl($attrs['checkout_url'] ?? null) || ($attrs['livemode'] ?? null) !== (bool) $attempt->livemode) {
-            DB::table('payment_attempts')->where('id', $attempt->id)->whereNull('checkout_id')->update(['status' => 'unknown', 'updated_at' => now()]); return;
+            DB::table('payment_attempts')->where('id', $attempt->id)->whereNull('checkout_id')->update(['status' => 'unknown', 'updated_at' => now()]);
+            \Illuminate\Support\Facades\Log::warning('PayMongo checkout session incomplete', [
+                'order_id' => $order->id,
+                'attempt_id' => $attempt->id,
+                'reason' => !$session ? 'empty_response' : (!$id ? 'missing_id' : (!$this->safeUrl($attrs['checkout_url'] ?? null) ? 'unsafe_checkout_url' : 'livemode_mismatch')),
+            ]);
+            return 'Could not open PayMongo checkout right now. Please try again in a moment.';
         }
         DB::transaction(function () use ($attempt, $id, $attrs, $payment) {
             Order::whereKey($payment->order_id)->lockForUpdate()->firstOrFail();
@@ -106,6 +121,17 @@ class GatewayPayments
             ]);
             Payment::whereKey($payment->id)->update(['paymongo_checkout_id' => $id]);
         });
+        return null;
+    }
+    private function checkoutRejectionMessage(array $session, string $method): string {
+        $label = PayMongoService::methodLabel($method);
+        if (in_array($session['http_status'] ?? 0, [401, 403], true)) {
+            return 'PayMongo could not authorize online checkout. Ask FMRC to verify payment gateway credentials.';
+        }
+        if (($session['error_code'] ?? '') === 'parameter_invalid') {
+            return $label.' checkout could not be started for this order. Contact FMRC to verify the payment method or order details.';
+        }
+        return $label.' checkout could not be started with PayMongo. Please try again or contact FMRC.';
     }
     public function safeUrl(?string $url): bool {
         return $url && parse_url($url, PHP_URL_SCHEME) === 'https' && parse_url($url, PHP_URL_HOST) === 'checkout.paymongo.com';
@@ -234,11 +260,14 @@ class GatewayPayments
         $method = $a?->checkout_method ?? $this->provider->checkoutMethod();
         $closed = in_array($order->lifecycle_status, ['cancelled','rejected','completed'], true);
         $payable = !OrderReview::blockedReason($order) && !$order->hasPendingCancellation() && $payment?->status === 'pending' && !$closed && !$a?->exception && (!$a || (bool) $a->livemode === $this->provider->isLive()) && $this->provider->acceptsNewPayments();
+        $canRetryAttempt = !$a
+            || in_array($a->status, ['expired', 'failed'], true)
+            || (!$a->checkout_id && ($a->status === 'unknown' || ($a->status === 'creating' && $a->updated_at && Carbon::parse($a->updated_at)->lte(now()->subSeconds(20)))));
         return ['review' => OrderReview::present($order), 'payment_blocked_reason' => OrderReview::blockedReason($order), 'status' => $payment?->status ?? 'pending', 'attempt_status' => $a?->status, 'order_status' => $order->lifecycle_status,
             'checkout_method' => $method, 'method_label' => PayMongoService::methodLabel($method),
             'checkout_label' => PayMongoService::checkoutLabel($method), 'checkout_description' => PayMongoService::checkoutDescription($method),
             'confirmed_at' => $payment?->paid_at?->toIso8601String(), 'expires_at' => $a?->expires_at,
-            'exception' => $a?->exception, 'retry_allowed' => $payable && (!$a || in_array($a->status, ['expired','failed'], true)),
+            'exception' => $a?->exception, 'retry_allowed' => $payable && $canRetryAttempt,
             'checkout_url' => $payable && $a?->status === 'pending' && $this->safeUrl($a?->checkout_url) ? $a->checkout_url : null,
             'refunds' => $payment ? \App\Support\RefundStatus::claims(DB::table('payment_refunds')->where('payment_id', $payment->id)->get(['id','amount_centavos','status','confirmed_at','livemode'])) : [],
         ];

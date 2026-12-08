@@ -1,0 +1,196 @@
+
+   PASS  Tests\Feature\EmailBrandingTest
+  ✓ the sender display name is pinned in code not in the env file                                                2.70s  
+  ✓ appointment confirmation is branded ucn fmrc                                                                 0.14s  
+  ✓ appointment completion is branded and keeps the real mailbox                                                 0.09s  
+  ✓ recovery code alert is branded ucn fmrc                                                                      0.12s  
+  ✓ email change otp is branded ucn fmrc                                                                         0.06s  
+  ✓ email change committed notice is branded ucn fmrc                                                            0.06s  
+  ✓ order status email is branded and its copyright year is not frozen                                           0.07s  
+  ✓ password reset otp email is branded and names the current institution                                        0.05s  
+  ✓ welcome email is branded ucn fmrc                                                                            0.06s  
+  ✓ admin created account email is branded ucn fmrc                                                              0.06s  
+  ✓ staff account request decision emails are branded ucn fmrc                                                   0.06s  
+
+   PASS  Tests\Feature\EmailContactsTest
+  ✓ one saved footer is in every template and private from public settings                                       0.27s  
+  ✓ contacts have admin only validated atomic saves and preview does not publish                                 0.19s  
+  ✓ defaults restore from contact then footer and corruption cannot break mail                                   0.14s  
+
+   PASS  Tests\Feature\EmailTemplateTest
+  ✓ every gmail notification is registered exactly once                                                          0.09s  
+  ✓ every slug renders a complete email with no leftover placeholder                                             0.12s  
+  ✓ an untouched template sends its original wording                                                             0.07s  
+  ✓ an override changes only the six editable parts                                                              0.07s  
+  ✓ a saved override survives a line break and cannot inject markup                                              0.06s  
+  ✓ a blank override restores the default except for the two optional lines                                      0.06s  
+  ✓ a malformed header colour falls back to the templates own colour                                             0.06s  
+  ✓ a corrupt or wrongly typed override row falls back to defaults                                               0.06s  
+  ✓ an unreachable settings table still sends the email                                                          0.07s  
+  ✓ an unregistered slug still renders a valid shell                                                             0.06s  
+  ✓ an order email still carries its order number after substitution                                             0.06s  
+  ✓ an unknown placeholder stays visible instead of vanishing                                                    0.05s  
+  ✓ the registry endpoint payload carries defaults and the saved override                                        0.06s  
+  ✓ the editor preview reflects an unsaved draft without saving it                                               0.05s  
+  ✓ only an admin can read or preview the notification registry                                                  0.08s  
+  ✓ a staff token cannot rewrite a template through the bulk settings route                                      0.16s  
+
+   PASS  Tests\Feature\GatewayPaymentsTest
+  ✓ saved phone never pays and duplicate submission reserves stock once                                          0.31s  
+  ✓ unavailable gateway never falls back to manual                                                               0.07s  
+  ✓ fake link endpoint is gone                                                                                   0.06s  
+  ✓ confirmation is idempotent and keeps order approval separate                                                 0.12s  
+  ✓ failed payment in nonempty payments array is not confirmation                                                0.07s  
+  ✓ unexpected payment evidence never approves a catalog request                                                 0.12s  
+  ✓ wrong amount currency mode source and association are rejected                                               0.11s  
+  ✓ missing invalid and stale signatures fail closed                                                             0.09s  
+  ✓ webhook is durable deduplicated and processed by scheduler                                                   0.09s  
+  ✓ early webhook recovers missing session association                                                           0.08s  
+  ✓ late payment does not reopen cancelled order                                                                 0.09s  
+  ✓ customer cannot read or retry another customers payment                                                      0.08s  
+  ✓ gateway record without session cannot be manually marked paid                                                0.07s  
+  ✓ refunds require admin and provider confirmation with cumulative limits                                       0.16s  
+  ✓ live ledger counts receipts and confirmed refunds separately                                                 0.08s  
+  ✓ timeout retry reuses provider key and never creates second attempt                                           0.13s  
+  ✓ expired session is verified before a new attempt is created                                                  0.14s  
+  ✓ disabled new checkout does not disable confirmation                                                          0.10s  
+  ✓ v1 checkout without new metadata can be reconciled by stored id                                              0.09s  
+  ✓ out of order failure never reverses paid payment                                                             0.08s  
+  ✓ full refund is closed only when provider confirms                                                            0.11s  
+  ✓ definitive refund failure releases reserved amount for new request                                           0.11s  
+  ✓ fake simulator never confirms and production rejects test keys                                               0.05s  
+  ✓ legacy linked paid rows do not inflate receipts                                                              0.11s  
+  ✓ online refunds excludes orders without a refund even when filters are cleared                                0.92s  
+  ✓ online refund pagination counts only refund orders                                                           0.85s  
+  ✓ team can read one online payment without creating or listing a refund                                        0.12s  
+  ✓ cash orders cannot use online payment details or provider refunds                                            0.10s  
+  ✓ duplicate provider receipts are preserved without reopening fulfillment                                      0.09s  
+  ✓ environment change does not offer an old checkout                                                            0.06s  
+  ✓ qrph checkout requests only the active method and keeps fees with merchant                                   0.07s  
+  ✓ signed v2 qrph notification confirms once using retrieved payment                                            0.11s  
+  ✓ qrph attempt rejects other sources and unverified amounts                                                    0.10s  
+  ✓ pending retry keeps original method and idempotency payload after config change                              0.11s  
+  ✓ invalid checkout method blocks new payments without provider call                                            0.09s  
+  ✓ expired qr event does not replace an active checkout session                                                 0.09s  
+  ✓ qrph refund preserves original payment reference and method                                                  0.12s  
+  ✓ staff rejection queues live qr refund and admin confirmation adjusts revenue once                            0.21s  
+  ✓ bulk rejection queues only confirmed online payments                                                         0.12s  
+  ✓ approved cancellation queues refund and clears due only on confirmation                                      0.23s  
+  ✓ scheduler backfills remaining balance without duplicating or resending declined refunds                      0.15s  
+  ✓ late qr payment on rejected order reserves one refund without reopening                                      0.09s  
+  ✓ return refund can retry definitive failure with a new key and keeps return link                              0.22s  
+  ✓ admin can issue a refund directly while staff requires approval                                              0.14s  
+  ✓ replacement return requires explicit resolution change before online refund                                  0.17s  
+  ✓ resolution change is blocked by a reserved refund even if return status is old                               0.11s  
+  ✓ return refund can be issued directly only by admin                                                           0.23s  
+  ✓ receive and refund is atomic and repeated submission sends once with data set #0                             0.24s  
+  ✓ receive and refund is atomic and repeated submission sends once with data set #1                             0.26s  
+  ✓ combined refund requires inspection and rolls back invalid amount or resolution                              0.19s  
+  ✓ wallet block preserves receipt and one request until admin funds it                                          0.20s  
+  ✓ active partial or uncertain return refund blocks another request                                             0.22s  
+  ✓ a refund key cannot be reused to receive a different return                                                  0.16s  
+  ✓ cancellation reason is visible and admin can cancel and issue in one action                                  0.26s  
+  ✓ staff cancellation approval queues the refund and decline keeps reason visible                               0.23s  
+  ✓ live qrph claim flow uses refunds api and updates customer team and revenue                                  0.40s  
+  ✓ qrph lookup fallback is read only and parameter errors identify safe fields                                  0.06s  
+  ✓ qrph status falls back to exact payment when both refund urls return 404 with data set #0                    0.13s  
+  ✓ qrph status falls back to exact payment when both refund urls return 404 with data set #1                    0.14s  
+  ✓ payment embedded lookup rejects other payment mode and refund ids                                            0.06s  
+  ✓ failed qrph claim hides link and keeps revenue until a confirmed refund                                      0.18s  
+  ✓ ambiguous qrph submission is not automatically sent again                                                    0.11s  
+  ✓ signed refund success event updates without waiting for the cron                                             0.09s  
+  ✓ claim links are restricted and expiry does not release money                                                 0.09s  
+  ✓ failed refund diagnostics and retry permissions are safe                                                     0.19s  
+  ✓ status check never issues money and refund reduces both portals revenue once                                 0.41s  
+  ✓ provider totals and chart use philippine midnight for utc entries                                            0.17s  
+  ✓ live qrph report labels receipt and refund without guessing wallet                                           0.09s  
+  ✓ live qrph refund waits for available wallet funds and sends once after top up                                0.14s  
+  ✓ refund funding unavailable or inactive never submits a live refund                                           0.09s  
+  ✓ wallet limit and payment amount errors are distinct without exposing provider text                           0.05s  
+  ✓ legacy ambiguous amount message is not presented as a verified cause                                         0.09s  
+
+   PASS  Tests\Feature\OptionalAppointmentProductsTest
+  ✓ availability exposes public examples only for eligible services                                              0.19s  
+  ✓ incomplete measurement editor state survives a draft without changing requirements                           0.16s  
+  ✓ customer notes merge legacy personalization once and remain authoritative when edited                        0.32s  
+  ✓ legacy notes are read without truncation but new combined notes obey the limit                               0.21s  
+  ✓ custom appointments stay visible and directly accessible in every stage                                      0.99s  
+  ✓ archiving one consultation never archives siblings or another custom request                                 0.58s  
+  ✓ team list keeps finished consultations active until the custom order is finished                             0.70s  
+  ✓ closed cancelled work archives without inventing consultation attendance on restore                          0.52s  
+  ✓ financial review blocks single and bulk archiving without touching linked records                            1.03s  
+  ✓ closed custom order exposes authorized meeting cleanup without changing its agreement                        0.72s  
+  ✓ meeting removal rechecks the schedule version and preserves the replacement link                             0.72s  
+  ✓ optional booking preserves the meeting and persists numeric revision and idempotency                         0.48s  
+  ✓ custom booking derives purpose and keeps one set of notes                                                    0.20s  
+  ✓ custom purpose is optional but ordinary purpose is required and combined notes are bounded                   0.20s  
+  ✓ draft merges legacy notes once and preserves saved finish                                                    0.37s  
+  ✓ draft create save and book uses returned zero revision and does not reserve a slot                           0.31s  
+  ✓ later opt in and private messages do not duplicate or expose the appointment                                 0.27s  
+  ✓ quotation requires a completed discussion and rejects stale edits                                            0.52s  
+  ✓ conversation accepts files only and confirms retries without duplicate files or activity                     0.44s  
+  ✓ conversation validates content limits and keeps other customers out                                          0.52s  
+  ✓ conversation identifies each operator and preserves existing quotation and order state                       0.57s  
+  ✓ quotation numbers remain validated on the server for both operators                                          0.53s  
+  ✓ guided consultation completes only the selected meeting and retries once                                     0.73s  
+  ✓ guided followup outcomes only complete an attended owned consultation                                        0.87s  
+  ✓ guided consultation rolls back when saving the outcome fails                                                 0.15s  
+  ✓ quotation uses unified notes without requiring finish                                                        0.25s  
+  ✓ both operators save and read back the ready outcome in the appointment feed                                  0.39s  
+  ✓ an attended meeting completed early can proceed to quotation for both operator roles                         0.39s  
+  ✓ customer deleting a completed meeting preserves the linked agreement and order                               0.40s  
+  ✓ eligible service changes keep the meeting and require a new product review                                   0.28s  
+  ✓ disabled and paid service changes are rejected without rewriting history                                     0.37s  
+  ✓ saving unchanged optional fields does not undo the outcome or sent quotation                                 0.26s  
+  ✓ cash payment production pickup and revenue are one order without catalog stock changes                       0.65s  
+  ✓ customer order list preserves custom identity and only regular orders can be rated                           0.66s  
+  ✓ custom online acceptance and switch honor the shared payment availability                                    0.37s  
+  ✓ custom cash return refunds are inspected cumulative audited and idempotent with data set #0                  1.09s  
+  ✓ custom cash return refunds are inspected cumulative audited and idempotent with data set #1                  1.18s  
+  ✓ custom online returns use shared approval and provider confirmation with data set #0                         0.81s  
+  ✓ custom online returns use shared approval and provider confirmation with data set #1                         0.58s  
+  ✓ expiry and feature gate do not change ordinary bookings                                                      0.27s  
+  ✓ custom delivery uses same order and ready guard then verified courier completion with data set #0            0.78s  
+  ✓ custom delivery uses same order and ready guard then verified courier completion with data set #1            0.63s  
+  ✓ live receipt refund fixture and analytics do not double count shipping or completion                         0.42s  
+  ✓ pending provider payment blocks cash switch until explicit expiry                                            0.32s  
+  ✓ late payment is recorded but does not revive expired specifications                                          0.34s  
+  ✓ draft files failed save and duplicate cash actions preserve data                                             0.55s  
+  ✓ archiving retains agreements restore and bulk cleanup                                                        0.28s  
+  ✓ disabled service and partially installed schema leave ordinary appointments usable                           0.20s  
+  ✓ follow up keeps one job and cannot quote from a cancelled meeting                                            0.23s  
+  ✓ guest ownership is private one time and matches signed in email                                              0.31s  
+  ✓ service eligibility publishes through page save and invalid payload rolls back                               0.18s  
+  ✓ online acceptance and hosted checkout use one order and duplicate provider confirmation                      0.67s  
+  ✓ customer and operator cannot bypass unpaid or unready production checks                                      0.64s  
+  ✓ new assets are served on normal and both pwa shells                                                          0.11s  
+  ✓ invalid revision does not withdraw current quote and a new quote keeps history                               0.27s  
+  ✓ partial schema retains known cash revenue and private history                                                0.39s  
+
+   PASS  Tests\Feature\OrderPaymentReceiptsTest
+  ✓ the email and owner download use the same saved pdf                                                          2.07s  
+  ✓ a cash correction voids the original and reconfirmation gets a new number                                    0.42s  
+  ✓ mail failure leaves the pdf available and retry reuses it                                                    1.36s  
+  ✓ sample mail can check the transport before issuance is enabled                                               0.79s  
+  ✓ disabled issuance does not backfill already confirmed orders                                                 0.15s  
+
+   PASS  Tests\Feature\OrderPaymentVerificationTest
+  ✓ admin and staff verify payment then explicitly approve the incoming order                                    0.42s  
+  ✓ verifying an already approved order starts preparation                                                       0.16s  
+  ✓ correction requires a reason and reopens customer review without erasing the receipt                         0.20s  
+  ✓ invalid buttons are also blocked by the server                                                               0.14s  
+  ✓ a stale tab cannot overwrite a payment that another operator changed                                         0.11s  
+  ✓ a customer reference change requires staff to review the new evidence                                        0.21s  
+  ✓ a changed payment amount cannot be confirmed from an old review                                              0.14s  
+  ✓ gcash confirmation waits for a customer claim but cash does not                                              0.15s  
+  ✓ actual receipt must be acknowledged before confirming                                                        0.08s  
+  ✓ shipped ready and completed payments cannot be unconfirmed or refunded here                                  0.11s  
+  ✓ cancelled and rejected payments can only be closed with an audited refund                                    0.55s  
+  ✓ an unpaid cancelled order without a customer claim has nothing to refund                                     0.08s  
+  ✓ real provider ids disable manual changes but a reference prefix does not                                     0.23s  
+  ✓ legacy refunded rows never offer customer payment again                                                      0.11s  
+  ✓ customers cannot confirm their own payment                                                                   0.09s  
+
+  Tests:    178 passed (3086 assertions)
+  Duration: 52.17s
+
